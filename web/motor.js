@@ -9,6 +9,8 @@
     return out;
   }
 
+  function encode(a, p = 1e6) { let s = '', x = 0, y = 0; const e = v => { v = v < 0 ? ~(v << 1) : v << 1; let r = ''; while (v >= 32) { r += String.fromCharCode((32 | (v & 31)) + 63); v >>= 5; } return r + String.fromCharCode(v + 63); }; for (const [la, lo] of a) { const A = Math.round(la * p), O = Math.round(lo * p); s += e(A - x) + e(O - y); x = A; y = O; } return s; }
+
   function projector(lat0, lon0) { // metros en un plano local
     const ky = 111132.95 - 559.85 * Math.cos(2 * lat0 * R), kx = 111412.88 * Math.cos(lat0 * R) - 93.5 * Math.cos(3 * lat0 * R);
     return { xy: ([la, lo]) => [(lo - lon0) * kx, (la - lat0) * ky], ll: ([x, y]) => [lat0 + y / ky, lon0 + x / kx] };
@@ -78,6 +80,6 @@
     return { pts, len, curves: curves2, ev: [...curves2.map(c => ({ ...c, t: 'C' })), ...X].sort((a, b) => a.d - b.d), pr };
   }
 
-  const g2 = { decode, projector, analyse, grade, STEP };
+  const g2 = { decode, encode, projector, analyse, grade, STEP };
   if (typeof module !== 'undefined') module.exports = g2; else g.Motor = g2;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -87,3 +87,5 @@ html.app .fabs{top:calc(var(--t) + 22px)}html.app #brand{top:calc(var(--t) + 24p
 @media (orientation:landscape) and (max-height:520px){#flag{left:calc(40vw + var(--l) + 12px);right:calc(var(--r) + 12px);bottom:auto;top:8px}#flag div{grid-template-columns:repeat(3,1fr)}#flag button{min-height:50px;font-size:15px}#bLoop{min-height:52px}#bFlag{bottom:auto;top:62px;width:56px;height:56px}#home .soft:last-child{display:none}}
 @media (min-width:700px) and (min-height:521px){#bFlag{right:auto;left:14px}#flag{right:auto;width:456px}}
 .links #book{margin:0;width:auto}
+.links button{font-size:15px;padding:0 4px}.links button:disabled{color:var(--soft)!important}#clima{margin:0 0 4px;border-radius:10px;padding:9px 12px;font-size:14.5px;font-weight:600;color:#fff}
+@media (orientation:landscape) and (max-height:520px){#clima{padding:5px 10px;font-size:14px;margin:0}}

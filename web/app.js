@@ -1,5 +1,5 @@
 {
-const VER = '15';
+const VER = '16';
 const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const TONE = { 1: '#c4151c', 2: '#cc3f0c', 3: '#ad5a00', 4: '#7d6d00', 5: '#1f7a4a', 6: '#176f78', X: '#4a45b5', B: '#55626d', A: '#a3245f' };
 const tone = e => e ? TONE[e.t === 'C' ? e.g : e.t === 'B' || e.t === 'A' ? e.t : 'X'] : '#26323b';
@@ -87,9 +87,11 @@ const PIN = '<svg class="i" viewBox="0 0 24 24"><path d="M12 21s7-6.5 7-12a7 7 0
 let results = [], act = 'b', qT, qN = 0;
 const row = (p, i, ic) => `<button class="item" data-i="${i}">${ic}<span><b>${esc(p.name)}</b><small>${esc(p.sub)}</small></span>${me && p.ll ? `<small>${km(far(me, p.ll))}</small>` : ''}</button>`;
 const recents = () => store.get('recientes', []);
-function paintRecent() { const r = recents().slice(0, 3); $('recent').innerHTML = r.length ? '<h2>Recientes</h2>' + r.map((p, i) => row(p, i, CLOCK)).join('') : ''; sheetPad(); }
-$('recent').onclick = e => { const b = e.target.closest('[data-i]'); if (b) goTo(recents()[b.dataset.i]); };
-function openSearch(which = 'b') { show('search'); act = which; $('qa').value = from ? from.name : ''; $('qb').value = ''; results = recents(); $('res').innerHTML = results.map((p, i) => row(p, i, CLOCK)).join(''); $('q' + which).focus(); }
+const STAR = '<svg class="i" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z" fill="currentColor"/></svg>', guardados = () => store.get('tramos', []), ficheros = () => guardados().map(t => ({ id: t.id, name: t.name, sub: t.sub }));
+let casa = [];
+function paintRecent() { const g = ficheros().slice(0, 2), r = recents().slice(0, 3 - g.length); casa = [...g, ...r]; const L = (h, a, o, ic) => a.length ? `<h2>${h}</h2>` + a.map((p, i) => row(p, i + o, ic)).join('') : ''; $('recent').innerHTML = L('Guardados, también sin cobertura', g, 0, STAR) + L('Recientes', r, g.length, CLOCK); sheetPad(); }
+$('recent').onclick = e => { const b = e.target.closest('[data-i]'); if (b) goTo(casa[b.dataset.i]); };
+function openSearch(which = 'b') { show('search'); act = which; $('qa').value = from ? from.name : ''; $('qb').value = ''; results = [...(which === 'b' ? ficheros() : []), ...recents()]; $('res').innerHTML = results.map((p, i) => row(p, i, p.id ? STAR : CLOCK)).join(''); $('q' + which).focus(); }
 for (const k of ['a', 'b']) { $('q' + k).onfocus = () => { act = k; $('qa').parentNode.classList.toggle('on', k === 'a'); $('qb').parentNode.classList.toggle('on', k === 'b'); $('q' + k).select(); }; $('q' + k).oninput = () => { clearTimeout(qT); act = k; if (k === 'a' && !$('qa').value.trim()) from = null; qT = setTimeout(() => find($('q' + k).value.trim()), 280); }; $('q' + k).onkeydown = e => { if (e.key === 'Enter' && results[0]) choose(0); }; }
 async function find(q) {
   if (q.includes('#t=')) return void abreTramo(q); // enlace de un tramo pegado en el buscador
@@ -98,7 +100,7 @@ async function find(q) {
   catch { if (n === qN) $('res').innerHTML = '<p class="soft">No hay conexión con el buscador. Inténtalo otra vez.</p>'; }
 }
 async function choose(i) {
-  let p = results[i]; if (!p) return; qN++; const which = act;
+  let p = results[i]; if (!p) return; qN++; if (p.id) return goTo(p); const which = act;
   try { p = await Buscar.sitio(p); } catch { toast('No consigo situar ese sitio. Prueba con otro resultado.'); return; }
   if (which === 'a' && to) { from = p; goTo(to); } else if (which === 'a') { from = p; $('qa').value = p.name; $('res').innerHTML = ''; results = []; act = 'b'; $('qb').focus(); } else goTo(p);
 }
@@ -132,8 +134,9 @@ function ficha(line, X, time) {
   const r = Motor.analyse(line, X); r.line = line; r.time = time;
   const fix = store.get('notas', []); for (const e of r.ev) if (e.t === 'C') { e.g0 = e.g; e.ll = r.pr.ll(r.pts[Math.min(r.pts.length - 1, Math.round(e.apex / 5))]); const f = fix.find(f => f.s === e.side && Math.abs(f.ll[0] - e.ll[0]) < 4e-4 && far(f.ll, e.ll) < 25); if (f) e.g = f.g; }
   for (const a of store.get('avisos', [])) metAviso(r, a); r.ev.sort((x, y) => x.d - y.d);
-  return r;
+  r.X = X; return r;
 }
+const extras = r => { radares(r); rasantes(r); tiempo(r); };
 async function rasantes(r) { // cambios de rasante: solo los que ven dos modelos de altitud distintos
   if (r.alt || r.len > 150000) return; r.alt = true;
   try {
@@ -154,7 +157,7 @@ function fail(t) { $('pFrom').textContent = t; $('hist').innerHTML = ''; $('sum'
 $('sum').onclick = e => { const d = e.target.closest('[data-do]')?.dataset.do; if (d === 'otra') to.loop && !to.via ? sorprende() : goTo(to); if (d === 'salida') { openSearch('a'); } };
 const guardaReciente = p => { if (p.name !== 'Punto del mapa') store.set('recientes', [p, ...recents().filter(r => r.name !== p.name || r.sub !== p.sub)].slice(0, 12)); };
 async function goTo(p) {
-  document.activeElement?.blur(); if (p.loop && !p.via) return sorprende(); turno++; to = p; if (p.desde) from = p.desde; plans = {}; R = null; mode = p.m || 'curvy'; await ready;
+  document.activeElement?.blur(); if (p.id) return abreGuardado(p.id); if (p.loop && !p.via) return sorprende(); turno++; to = p; if (p.desde) from = p.desde; plans = {}; R = null; mode = p.m || 'curvy'; await ready;
   guardaReciente(p);
   show('plan'); $('pName').textContent = p.name; $('pFrom').textContent = from ? 'Desde ' + from.name : me ? 'Desde tu ubicación' : 'Buscando tu ubicación…'; $('sum').innerHTML = '<div class="spin"></div>'; $('hist').innerHTML = ''; $('bGo').disabled = $('bSim').disabled = true; shut(); segs();
   if (!from) try { await here(); } catch (e) { if (p === to) fail(e.code === 1 ? 'No tengo permiso para ver tu ubicación. Actívalo en Ajustes > Privacidad y seguridad > Localización > Sitios web de Safari, o elige tú la salida.' : 'El GPS no responde todavía. Reintenta, o elige tú la salida.'); return; }
@@ -163,24 +166,24 @@ async function goTo(p) {
 async function load() {
   const p = to, m = mode, a = from?.ll || me; segs(); $('pFrom').textContent = 'Desde ' + (from ? from.name : 'tu ubicación');
   if (!plans[m]) { $('sum').innerHTML = '<div class="spin"></div>'; $('hist').innerHTML = ''; $('bGo').disabled = $('bSim').disabled = true; try { const r = await ask(a, p.ll, m === 'curvy', null, p.via); if (p !== to) return; plans[m] = r; } catch (e) { if (p === to && m === mode) fail(navigator.onLine === false ? 'Estás sin internet. Hace falta para calcular la ruta.' : `Los servidores de rutas no responden (${e.message}).`); return; } }
-  if (m !== mode || p !== to || $('plan').hidden) return; R = plans[m]; paintPlan(); draw(); fit(); rasantes(R);
+  if (m !== mode || p !== to || $('plan').hidden) return; R = plans[m]; paintPlan(); draw(); fit(); extras(R);
 }
-const segs = () => { const l = !!to?.loop; $('durs').hidden = !l; $('bOtra').hidden = !l || !to.via; $('modes').hidden = l; $('durs').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === opt.vuelta)); $('bShare').disabled = !R; $('mCurvy').setAttribute('aria-pressed', mode === 'curvy'); $('mFast').setAttribute('aria-pressed', mode === 'fast'); };
+const segs = () => { const l = !!to?.loop; $('durs').hidden = !l; $('bOtra').hidden = !l || !to.via; $('modes').hidden = l; $('durs').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === opt.vuelta)); $('bShare').disabled = $('bSave').disabled = !R; $('bSave').textContent = to?.id ? 'Quitar' : 'Guardar'; if (!R) $('clima').hidden = true; $('mCurvy').setAttribute('aria-pressed', mode === 'curvy'); $('mFast').setAttribute('aria-pressed', mode === 'fast'); };
 $('mCurvy').onclick = () => { mode = 'curvy'; load(); }; $('mFast').onclick = () => { mode = 'fast'; load(); };
 function paintPlan() {
   const C = R.ev.filter(e => e.t === 'C'), n = g => C.filter(e => e.g === g).length, min = Math.round(R.time / 60);
   $('sum').innerHTML = [[km(R.len).replace(/ .*/, ''), R.len >= 1000 ? 'km' : 'm'], [min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}` : min, min >= 60 ? 'de viaje' : 'minutos'], [C.length, C.length === 1 ? 'curva' : 'curvas']].map(([b, s]) => `<div><b class="num">${b}</b><span>${s}</span></div>`).join('');
   $('hist').innerHTML = [1, 2, 3, 4, 5, 6].map(g => `<div class="${n(g) ? '' : 'z'}" style="background:${TONE[g]}"><span class="num">${g}</span><small>${n(g)}</small></div>`).join(''); $('hist').setAttribute('aria-label', 'Curvas de cada número');
-  $('bGo').disabled = $('bSim').disabled = $('bShare').disabled = false; if (!$('notes').hidden) notes(); sheetPad();
+  $('bGo').disabled = $('bSim').disabled = $('bShare').disabled = $('bSave').disabled = false; if (!$('notes').hidden) notes(); sheetPad();
 }
 const ARROW = s => `<svg class="i" viewBox="0 0 24 24" style="stroke-width:3">${s === 'I' ? '<path d="M19 20v-6a5 5 0 0 0-5-5H5M10 4 5 9l5 5"/>' : '<path d="M5 20v-6a5 5 0 0 1 5-5h9M14 4l5 5-5 5"/>'}</svg>`, RING = '<svg class="i" viewBox="0 0 24 24" style="stroke-width:3"><circle cx="12" cy="9" r="5.5"/><path d="M12 15v7"/></svg>', UP = '<svg class="i" viewBox="0 0 24 24" style="stroke-width:3"><path d="M12 21V4M6 10l6-6 6 6"/></svg>';
 const HILL = '<svg class="i" viewBox="0 0 24 24" style="stroke-width:3"><path d="M2 19c6 0 6-12 10-12s4 12 10 12"/></svg>', TRI = '<svg class="i" viewBox="0 0 24 24" style="stroke-width:2.6"><path d="M12 4 2.5 20h19zM12 10v5M12 17.6v.2"/></svg>', icon = e => e.t === 'A' ? TRI : e.t === 'B' ? HILL : e.t === 'R' ? RING : e.t === 'M' ? UP : ARROW(e.side), cap = s => s[0].toUpperCase() + s.slice(1);
 const keys = e => e.t === 'C' ? [e.hair ? 'H' + e.side : e.side + e.g, ...(e.long ? ['larga'] : []), ...(e.mod ? [e.mod] : [])] : [e.t === 'A' ? Voz.has(e.k) ? e.k : 'ojo' : e.t === 'B' ? 'rasante' : e.t === 'R' ? 'R' + e.n : e.t === 'M' || e.t === 'U' ? e.t : e.t + e.side];
 const phrase = e => e.t === 'A' ? AVISO[e.k] : cap(keys(e).map(k => Voz.T[k]).join(' '));
-function shut() { $('notes').hidden = $('bookTip').hidden = true; $('book').textContent = 'Ver libreta de notas'; $('book').setAttribute('aria-expanded', false); }
-$('book').onclick = () => { if (!$('notes').hidden) { shut(); sheetPad(); return; } if (!R) return; $('notes').hidden = $('bookTip').hidden = false; $('book').textContent = 'Cerrar libreta'; $('book').setAttribute('aria-expanded', true); notes(); };
+function shut() { $('notes').hidden = $('bookTip').hidden = true; $('book').textContent = 'Libreta'; $('book').setAttribute('aria-expanded', false); }
+$('book').onclick = () => { if (!$('notes').hidden) { shut(); sheetPad(); return; } if (!R) return; $('notes').hidden = $('bookTip').hidden = false; $('book').textContent = 'Cerrar'; $('book').setAttribute('aria-expanded', true); notes(); };
 let shownN = 80;
-function notes() { const N = R.ev.slice(0, shownN); $('notes').innerHTML = N.map((e, i) => `<li><span class="chip num" style="background:${tone(e)}">${e.t === 'C' ? e.g : icon(e)}</span><span>${esc(phrase(e))}<br><small class="soft">${(e.d / 1000).toFixed(1).replace('.', ',')} km${e.t === 'C' ? `, radio ${e.r} m${e.g !== e.g0 ? `, era ${e.g0}` : ''}` : e.road ? ', ' + esc(e.road) : ''}</small></span>${e.t === 'C' ? `<button data-i="${i}" data-n="-1" aria-label="Más cerrada">−</button><button data-i="${i}" data-n="1" aria-label="Más abierta">+</button>` : e.t === 'A' ? `<span></span><button data-i="${i}" data-borra aria-label="Borrar aviso">×</button>` : ''}</li>`).join('') + (R.ev.length > shownN ? '<li style="display:block"><button data-more style="width:100%;font-size:16px">Ver más</button></li>' : ''); }
+function notes() { const N = R.ev.slice(0, shownN); $('notes').innerHTML = N.map((e, i) => `<li><span class="chip num" style="background:${tone(e)}">${e.t === 'C' ? e.g : icon(e)}</span><span>${esc(phrase(e))}<br><small class="soft">${(e.d / 1000).toFixed(1).replace('.', ',')} km${e.t === 'C' ? `, radio ${e.r} m${e.g !== e.g0 ? `, era ${e.g0}` : ''}` : e.road ? ', ' + esc(e.road) : ''}</small></span>${e.t === 'C' ? `<button data-i="${i}" data-n="-1" aria-label="Más cerrada">−</button><button data-i="${i}" data-n="1" aria-label="Más abierta">+</button>` : e.a ? `<span></span><button data-i="${i}" data-borra aria-label="Borrar aviso">×</button>` : ''}</li>`).join('') + (R.ev.length > shownN ? '<li style="display:block"><button data-more style="width:100%;font-size:16px">Ver más</button></li>' : ''); }
 $('notes').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if ('more' in b.dataset) { shownN += 200; return notes(); } const e = R.ev[b.dataset.i]; if ('borra' in b.dataset) { store.set('avisos', store.get('avisos', []).filter(a => a.k !== e.k || far(a.ll, e.a.ll) > 5)); R.ev.splice(b.dataset.i, 1); return notes(); } e.g = Math.min(6, Math.max(1, e.g + +b.dataset.n)); if (e.g > 2) e.hair = false; guardaNota(e); paintPlan(); draw(); };
 const guardaNota = e => { const f = store.get('notas', []).filter(f => !(f.s === e.side && far(f.ll, e.ll) < 25)); if (e.g !== e.g0) f.push({ ll: e.ll, s: e.side, g: e.g }); store.set('notas', f); };
 $('bClose').onclick = () => { turno++; to = null; R = null; map.getSource('ruta').setData(EMPTY); map.getSource('curvas').setData(EMPTY); from = null; paintRecent(); show('home'); zoomed = false; setFollow(true); };
@@ -209,12 +212,12 @@ async function sorprende() {
   if (T !== turno || $('plan').hidden) return; if (!vueltas.length) return fail(mal ? 'Los servidores de rutas no responden ahora mismo.' : 'No he encontrado una buena vuelta desde aquí. Prueba con otra duración.');
   vueltas.sort((x, y) => y.nota - x.nota); ponVuelta(a);
 }
-function ponVuelta(a) { const r = vueltas.shift(); R = r; to = { name: `Vuelta de ${Math.round(r.len / 1000)} km`, sub: `${r.ev.filter(e => e.t === 'C').length} curvas`, ll: a, loop: true, via: r.via }; plans = { curvy: r }; guardaReciente(to); $('pName').textContent = to.name; $('pFrom').textContent = 'Sale y acaba en tu ubicación'; shut(); segs(); paintPlan(); draw(); fit(); rasantes(r); }
+function ponVuelta(a) { const r = vueltas.shift(); R = r; to = { name: `Vuelta de ${Math.round(r.len / 1000)} km`, sub: `${r.ev.filter(e => e.t === 'C').length} curvas`, ll: a, loop: true, via: r.via }; plans = { curvy: r }; guardaReciente(to); $('pName').textContent = to.name; $('pFrom').textContent = 'Sale y acaba en tu ubicación'; shut(); segs(); paintPlan(); draw(); fit(); extras(r); }
 $('bLoop').onclick = () => sorprende(); $('bOtra').onclick = () => vueltas.length ? ponVuelta(to.ll) : sorprende();
 $('durs').onclick = e => { const m = +e.target.dataset.m; if (m) { opt.vuelta = m; store.set('ajustes', opt); sorprende(); } };
 
 /* ---------- Avisos vuestros: gravilla, baches… ---------- */
-const AVISO = { gravilla: 'Gravilla', bache: 'Bache', peligro: 'Peligro', animales: 'Animales' }; let marca = null, flagT;
+const AVISO = { gravilla: 'Gravilla', bache: 'Bache', peligro: 'Peligro', animales: 'Animales', radar: 'Radar' }; let marca = null, flagT;
 function cierraFlag() { $('flag').hidden = true; $('bFlag').hidden = false; clearTimeout(flagT); }
 $('bFlag').onclick = () => { if (!run) return; marca = { pos, ll: at(pos), h: Math.round((head(pos) + 360) % 360) }; $('flag').hidden = false; $('bFlag').hidden = true; clearTimeout(flagT); flagT = setTimeout(cierraFlag, 8000); }; // cuenta dónde estabas al tocar, no al elegir
 $('flag').onclick = ev => { const b = ev.target.closest('button'); if (!b || !marca) return; cierraFlag(); if (b.dataset.k) return void apunta(b.dataset.k);
@@ -222,10 +225,50 @@ $('flag').onclick = ev => { const b = ev.target.closest('button'); if (!b || !ma
   const g = Math.min(6, Math.max(1, e.g + +b.dataset.g)); if (g === e.g) return toast(`Ya es un ${g}`); e.g = g; if (g > 2) e.hair = false; guardaNota(e); draw(); toast(`Corregida: ${phrase(e).toLowerCase()}`); };
 function apunta(k) { const a = { k, ll: marca.ll.map(x => +x.toFixed(5)), h: marca.h }, L = store.get('avisos', []).filter(x => x.k !== k || far(x.ll, a.ll) > 20); L.push(a); store.set('avisos', L.slice(-500)); const e = metAviso(R, a); if (e) { said.add(e); R.ev.sort((x, y) => x.d - y.d); } toast(`${AVISO[k]}: apuntado`); }
 
+/* ---------- Radares fijos, el tiempo en la ruta y tramos guardados ---------- */
+let RAD; const cargaRadares = () => RAD ??= fetch('radares.json').then(r => r.json()).then(({ p }) => { const C = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', n = i => C.indexOf(p[i]) << 12 | C.indexOf(p[i + 1]) << 6 | C.indexOf(p[i + 2]), L = []; for (let i = 0; i < p.length; i += 6) L.push([n(i) / 1e4 + 27, n(i + 3) / 1e4 - 19]); return L; }).catch(() => (RAD = null, []));
+async function radares(r) { // lista oficial de la DGT, con 11 m de precisión
+  if (r.rad) return; r.rad = true; const la = r.line.map(p => p[0]), lo = r.line.map(p => p[1]), min = a => a.reduce((x, y) => Math.min(x, y)), max = a => a.reduce((x, y) => Math.max(x, y)), [a, b, c, d] = [min(la) - .001, max(la) + .001, min(lo) - .001, max(lo) + .001]; let n = 0;
+  for (const p of await cargaRadares()) { if (p[0] < a || p[0] > b || p[1] < c || p[1] > d) continue; const q = r.pr.xy(p); let m = 40, k = -1; r.pts.forEach((x, i) => { const z = Math.hypot(x[0] - q[0], x[1] - q[1]); if (z < m) { m = z; k = i; } }); if (k >= 0 && !r.ev.some(e => e.k === 'radar' && Math.abs(e.apex - k * 5) < 150)) { r.ev.push({ t: 'A', k: 'radar', d: Math.max(0, k * 5 - 5), e: k * 5 + 15, apex: k * 5 }); n++; } }
+  if (n) { r.ev.sort((x, y) => x.d - y.d); if (R === r) { shown = undefined; if (!$('notes').hidden) notes(); } }
+}
+const CLIMA = { nieve: ['Nieve', '#2a6fb0'], hielo: ['Posible hielo', '#2a6fb0'], lluvia: ['Lluvia', '#2f6f86'], mojado: ['Suelo mojado', '#2f6f86'], niebla: ['Niebla', '#5b6670'], viento: ['Viento fuerte', '#5b6670'], seco: ['Seco', '#26323b'] };
+async function tiempo(r) { // previsión en cada zona a la hora a la que pasarías
+  const pinta = () => { if (R !== r || !r.clima) return; const c = $('clima'); c.textContent = r.clima.txt; c.style.background = CLIMA[r.clima.k][1]; const nuevo = c.hidden; c.hidden = false; sheetPad(); if (nuevo && !$('plan').hidden && $('notes').hidden && !run) fit(300); }; if (r.clima) return pinta(); if (R === r) $('clima').hidden = true; if (r.met) return; r.met = true;
+  try {
+    const N = Math.min(8, Math.max(2, Math.ceil(r.len / 8000) + 1)), D = Array.from({ length: N }, (_, i) => r.len * i / (N - 1)), P = D.map(d => r.pr.ll(r.pts[Math.min(r.pts.length - 1, Math.round(d / 5))]));
+    const j = await pide(`https://api.open-meteo.com/v1/forecast?latitude=${P.map(p => p[0].toFixed(3))}&longitude=${P.map(p => p[1].toFixed(3))}&hourly=temperature_2m,relative_humidity_2m,precipitation,snowfall,soil_temperature_0cm,visibility,wind_gusts_10m&timeformat=unixtime&past_hours=12&forecast_hours=${Math.min(24, Math.ceil(r.time / 3600) + 2)}`, 9000), now = Date.now() / 1000;
+    const Z = (Array.isArray(j) ? j : [j]).map((x, i) => { const h = x.hourly, t = now + r.time * i / (N - 1); let k = h.time.findIndex(s => s + 3600 > t); if (k < 0) k = h.time.length - 1; const sum = (a, n) => a.slice(Math.max(0, k - n), k + 1).reduce((s, v) => s + (v || 0), 0), T = h.temperature_2m[k], S = h.soil_temperature_0cm?.[k] ?? T;
+      const q = h.snowfall[k] >= .1 ? 'nieve' : (S <= .5 || T <= 1) && (sum(h.precipitation, 12) >= .2 || h.relative_humidity_2m[k] >= 92) ? 'hielo' : h.precipitation[k] >= .2 ? 'lluvia' : sum(h.precipitation, 3) >= .3 ? 'mojado' : h.visibility?.[k] != null && h.visibility[k] < 800 ? 'niebla' : h.wind_gusts_10m[k] >= 65 ? 'viento' : 'seco'; return { q, T: Math.round(T), d: D[i] }; });
+    const k = Object.keys(CLIMA).find(c => Z.some(z => z.q === c)), z = Z.filter(z => z.q === k), T = Z.map(z => z.T), g = Math.min(...T) === Math.max(...T) ? `${T[0]}°` : `${Math.min(...T)}° a ${Math.max(...T)}°`, n = d => Math.round(d / 1000), a = Math.max(0, z[0].d - r.len / (N - 1) / 2), b = Math.min(r.len, z.at(-1).d + r.len / (N - 1) / 2);
+    r.clima = { k, txt: k === 'seco' ? `Previsión: seco, ${g}` : `Previsión: ${CLIMA[k][0].toLowerCase()}${n(b) - n(a) >= n(r.len) - 1 ? '' : ','} ${n(b) - n(a) >= n(r.len) - 1 ? 'en toda la ruta' : `km ${n(a)} a ${n(b)}`}, ${g}` }; pinta();
+  } catch { r.met = false; }
+}
+function tesela(la, lo, z) { const n = 2 ** z, s = Math.sin(la * Math.PI / 180); return [Math.floor((lo + 180) / 360 * n), Math.floor((.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n)]; }
+async function bajaMapa(r, dice) { // el mapa de alrededor de la ruta, para verlo sin cobertura
+  const src = map.getSource('openmaptiles'), url = src?.tiles?.[0]; if (!url || !window.caches) return 0; const S = new Set();
+  for (let i = 0; i < r.pts.length; i += 20) for (const [x, y] of [[0, 0], [700, 700], [-700, 700], [700, -700], [-700, -700]]) { const [a, o] = r.pr.ll([r.pts[i][0] + x, r.pts[i][1] + y]); for (let z = 6; z <= 14; z++) S.add([z, ...tesela(a, o, z)].join('/')); }
+  const L = [...S], c = await caches.open('copiloto-tramos-1'); let n = 0, mal = 0; await Promise.all([fetch('https://tiles.openfreemap.org/styles/dark'), src.url && fetch(src.url)]).catch(() => {});
+  await Promise.all(Array.from({ length: 6 }, async () => { while (L.length) { const k = L.pop(); try { if (!await c.match('/_t/' + k)) { const [z, x, y] = k.split('/'), q = await fetch(url.replace('{z}', z).replace('{x}', x).replace('{y}', y)); if (!q.ok && q.status !== 204) throw 0; await c.put('/_t/' + k, new Response(await q.arrayBuffer(), { headers: { 'content-type': 'application/x-protobuf' } })); } } catch { mal++; } n++; if (n % 8 === 0) dice(Math.round(n / S.size * 100)); } }));
+  return mal / S.size;
+}
+$('bSave').onclick = async () => {
+  if (!R) return; const b = $('bSave'), G = guardados();
+  if (to.id) { store.set('tramos', G.filter(t => t.id !== to.id)); if (G.length <= 1) window.caches?.delete('copiloto-tramos-1'); delete to.id; to.sub = ''; segs(); return toast('Quitado de guardados'); }
+  if (R.len > 200000) return toast('Es demasiado largo para guardarlo: máximo 200 km'); const r = R, t = to; b.disabled = true; b.textContent = 'Guardando…';
+  const o = { id: 't' + Date.now().toString(36), name: t.name, sub: `${km(r.len)}, ${r.ev.filter(e => e.t === 'C').length} curvas`, ll: t.ll, via: t.via, loop: t.loop, m: mode, time: Math.round(r.time), line: Motor.encode(r.line), X: r.X, B: r.ev.filter(e => e.t === 'B').map(e => e.apex) }; store.set('tramos', [o, ...G].slice(0, 25));
+  if (!guardados().some(x => x.id === o.id)) { segs(); return toast('No queda sitio en el móvil para guardarlo'); } navigator.storage?.persist?.().catch?.(() => {}); t.id = o.id;
+  const mal = await bajaMapa(r, p => { if (to === t) b.textContent = `Mapa ${p} %`; }).catch(() => 1); if (to === t) segs(); toast(mal > .05 ? 'Ruta y notas guardadas, pero falta parte del mapa. Con mejor cobertura, quítalo y guárdalo otra vez' : 'Guardado: funciona sin cobertura', 5000);
+};
+async function abreGuardado(id) {
+  const t = guardados().find(t => t.id === id); if (!t) return; turno++; to = { id, name: t.name, sub: t.sub, ll: t.ll, via: t.via, loop: t.loop }; mode = t.m; vueltas = []; await ready; const line = Motor.decode(t.line), r = ficha(line, t.X, t.time); from = { name: 'la salida del tramo', ll: line[0] };
+  r.alt = navigator.onLine === false || t.B.length > 0; r.ev.push(...t.B.map(d => ({ t: 'B', d: d - 15, e: d + 15, apex: d }))); r.ev.sort((a, b) => a.d - b.d); R = r; plans = { [mode]: r }; show('plan'); $('pName').textContent = t.name; $('pFrom').textContent = 'Guardado en este móvil'; shut(); segs(); paintPlan(); draw(); fit(); extras(r);
+}
+
 /* ---------- Compartir un tramo por enlace ---------- */
-const KS = Object.keys(AVISO), n5 = p => p.map(x => Math.round(x * 1e5));
+const KS = ['gravilla', 'bache', 'peligro', 'animales'], n5 = p => p.map(x => Math.round(x * 1e5));
 function enlace() {
-  const o = { v: 1, n: to.name, a: n5(R.line[0]), b: n5(to.ll), m: mode, l: to.loop ? 1 : 0, w: (to.via || []).map(n5), c: R.ev.filter(e => e.t === 'C' && e.g !== e.g0).map(e => [...n5(e.ll), e.side, e.g]), x: R.ev.filter(e => e.t === 'A').map(e => [...n5(e.a.ll), e.a.h ?? -1, KS.indexOf(e.k)]) };
+  const o = { v: 1, n: to.name, a: n5(R.line[0]), b: n5(to.ll), m: mode, l: to.loop ? 1 : 0, w: (to.via || []).map(n5), c: R.ev.filter(e => e.t === 'C' && e.g !== e.g0).map(e => [...n5(e.ll), e.side, e.g]), x: R.ev.filter(e => e.a).map(e => [...n5(e.a.ll), e.a.h ?? -1, KS.indexOf(e.k)]) };
   return `${location.origin}${location.pathname}#t=` + btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 $('bShare').onclick = async () => { if (!R) return; const url = enlace(), n = R.ev.filter(e => e.t === 'C').length; if (!from) toast('El enlace lleva tu punto de salida: pásalo solo a quien quieras', 5000);
@@ -303,7 +346,7 @@ function hud(v) {
   if (e !== shown || !e) {
     shown = e; glyph(e); document.documentElement.style.setProperty('--tone', tone(e)); const N = $('n');
     N.className = e?.t === 'C' ? 'num' : 'w'; N.textContent = !e ? 'Recto' : e.t === 'C' ? e.g : e.t === 'R' ? `Salida ${e.n}` : /^[A-Z]{1,3}-?\d+\w?$/.test(e.road) ? e.road : { X: 'Cruce', S: 'Salida', F: 'Sigue', M: 'Entra', U: 'Vuelta', B: 'Rasante', A: AVISO[e.k] }[e.t];
-    $('side').textContent = !e ? 'Hasta el final' : e.t === 'C' ? cap(e.hair ? 'horquilla' : e.side === 'I' ? 'izquierda' : 'derecha') + (e.mod === 'cierra' ? ' se cierra' : e.mod === 'abre' ? ' se abre' : e.long ? ' larga' : '') : e.t === 'R' ? 'Rotonda' : e.t === 'M' ? 'Incorporación' : e.t === 'B' ? 'Sin visibilidad' : e.t === 'A' ? 'Aviso vuestro' : e.side === 'I' ? 'Izquierda' : 'Derecha';
+    $('side').textContent = !e ? 'Hasta el final' : e.t === 'C' ? cap(e.hair ? 'horquilla' : e.side === 'I' ? 'izquierda' : 'derecha') + (e.mod === 'cierra' ? ' se cierra' : e.mod === 'abre' ? ' se abre' : e.long ? ' larga' : '') : e.t === 'R' ? 'Rotonda' : e.t === 'M' ? 'Incorporación' : e.t === 'B' ? 'Sin visibilidad' : e.t === 'A' ? e.k === 'radar' ? 'Fijo, según la DGT' : 'Aviso vuestro' : e.side === 'I' ? 'Izquierda' : 'Derecha';
     let last = e, k = 0; $('next').innerHTML = e ? R.ev.slice(i + 1).filter(sung).slice(0, 3).map(n => { const g = Math.max(0, n.d - last.e); last = n; return `<div class="cond" style="background:${tone(n)}">${icon(n)}${n.t === 'C' ? n.g : n.t === 'R' ? n.n + 'ª' : ''}<small>${g < 30 ? 'enlaza' : km(g)}</small></div>`; }).join('') : '';
   }
   const m = e ? e.d - pos : R.len - pos; $('dist').innerHTML = m > 8 ? (m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} <small>km</small>` : `${m >= 100 ? Math.round(m / 10) * 10 : Math.round(m / 5) * 5} <small>m</small>`) : 'Ya';
@@ -311,7 +354,7 @@ function hud(v) {
 }
 const canta = e => sung(e) && (e.t !== 'B' || Voz.has('rasante')); // en pantalla sale siempre; en voz, solo si está grabada
 function sing(v) { // canta con margen, encadena lo que viene pegado y acaba con los metros hasta la siguiente curva
-  const i = R.ev.findIndex(e => !said.has(e) && e.d > pos - 5 && canta(e)); if (i < 0) return; const e = R.ev[i], m = e.d - pos; if (m > Math.max(45, v * opt.lead + (e.t === 'C' ? 15 : 50))) return;
+  const i = R.ev.findIndex(e => !said.has(e) && e.d > pos - 5 && canta(e)); if (i < 0) return; const e = R.ev[i], m = e.d - pos; if (m > Math.max(45, v * opt.lead + (e.t === 'C' ? 15 : e.k === 'radar' ? 250 : 50))) return;
   const antes = R.ev.slice(0, i).filter(canta).pop(), k = [...(e.t === 'C' && e.g <= 2 && e.d - (antes ? antes.e : 0) > 250 ? [opt.chispa && Voz.rec('leche') && m > v * 5.5 && Math.random() < .3 ? 'leche' : 'ojo'] : []), ...(m >= 28 ? [String(Voz.near(m))] : []), ...keys(e)]; said.add(e); let last = e, n = 1;
   for (let j = i + 1; j < R.ev.length && n < 4; j++) { const x = R.ev[j]; if (!canta(x)) continue; const g = x.d - last.e; if (g > Math.max(60, v * 3)) { if (last.t === 'C' && g >= 70 && g < 1200) k.push(String(Voz.near(g))); break; } if (g < 25) { if (last.t === 'C' && x.t === 'C') k.push('enlaza'); } else k.push(String(Voz.near(g))); k.push(...keys(x)); said.add(x); last = x; n++; }
   Voz.say(k); run.van = (run.van || 0) + n;
@@ -321,7 +364,7 @@ function chispa(v) { // «vaya carretera más guapa»: una vez por salida, tras 
 }
 async function reroute(ll, h) {
   if (Date.now() - lastRe < 15000) return; lastRe = Date.now(); $('st').textContent = 'Recalculando…'; Voz.say(['recalcula']);
-  try { const V = run.via || to.via || [], rest = V.filter(p => near(p).d > pos + 300), r = await ask(ll, to.ll, mode === 'curvy', h, rest); if (!run) return; run.via = rest; R = r; reset(); draw(); rasantes(r); $('st').textContent = 'Ruta nueva'; } catch { $('st').textContent = 'Fuera de la ruta'; }
+  try { const V = run.via || to.via || [], rest = V.filter(p => near(p).d > pos + 300), r = await ask(ll, to.ll, mode === 'curvy', h, rest); if (!run) return; run.via = rest; R = r; reset(); draw(); extras(r); $('st').textContent = 'Ruta nueva'; } catch { $('st').textContent = 'Fuera de la ruta'; }
 }
 function reset() { said = new Set(); shown = undefined; fix = prev = null; off = 0; pos = 0; run.from = null; }
 function onFix(p) {
@@ -351,7 +394,7 @@ const fresh = () => fetch('version.json', { cache: 'no-store' }).then(r => r.jso
 async function start(sim) {
   const p = Voz.unlock(opt.mix); run = { sim, v: 0, x: 1 }; lost = false; cam = null; reset(); window.dicho = []; lock(); show('drive'); $('bFast').hidden = !sim; $('bFast').textContent = '×1'; $('st').textContent = sim ? 'Simulación' : 'Buscando GPS…'; meMark?.remove(); meMark = null; zoomed = false;
   puck?.remove(); puck = hazPuck(); const [la, lo] = at(0); puck.setLngLat([lo, la]).addTo(map); hud(0);
-  await Promise.race([p, new Promise(r => setTimeout(r, 2000))]).catch(() => {}); if (!run) return; Voz.say(['listo']); // si la voz tarda en cargar, no retrasa la salida
+  await Promise.race([p, new Promise(r => setTimeout(r, 2000))]).catch(() => {}); if (!run) return; { const k = { hielo: 'hielo', nieve: 'hielo', lluvia: 'mojado', mojado: 'mojado' }[R.clima?.k]; Voz.say(['listo', ...(k && Voz.rec(k) ? ['ojo', k] : [])]); } // si la voz tarda en cargar, no retrasa la salida
   if (!sim) { gpsOn(); if (lastP && Date.now() - meT < 15000) onFix(lastP); }
   setTimeout(() => { if (run) { lastT = performance.now(); requestAnimationFrame(frame); } }, sim ? 1800 : 300);
 }

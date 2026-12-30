@@ -30,12 +30,12 @@
 </section>
 
 <section class="sheet" id="plan" hidden>
-  <div class="title"><div><span class="cond" id="pName"></span><br><span class="soft" id="pFrom"></span></div><button class="fab" id="bShare" style="background:#2b353d;box-shadow:none" aria-label="Compartir tramo" disabled><svg class="i" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5 12 3.5l4 4M6 11H5v9h14v-9h-1"/></svg></button><button class="fab" id="bClose" style="background:#2b353d;box-shadow:none" aria-label="Cerrar"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="title"><div><span class="cond" id="pName"></span><br><span class="soft" id="pFrom"></span></div><button class="fab" id="bClose" style="background:#2b353d;box-shadow:none" aria-label="Cerrar"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="seg" id="durs" hidden><button data-m="30">30 min</button><button data-m="60">1 hora</button><button data-m="120">2 horas</button></div>
   <div class="seg" id="modes"><button id="mCurvy" aria-pressed="true">Sin autovía</button><button id="mFast" aria-pressed="false">La rápida</button></div>
-  <div id="sum"></div><div id="hist"></div>
+  <div id="sum"></div><div id="hist"></div><p id="clima" hidden></p>
   <div class="acts"><button class="big alt" id="bSim">Simular</button><button class="big" id="bGo"><svg class="i" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>Arrancar</button></div>
-  <div class="links"><button id="book" aria-expanded="false">Ver libreta de notas</button><button id="bOtra" hidden>Otra vuelta</button></div>
+  <div class="links"><button id="book" aria-expanded="false">Libreta</button><button id="bSave" disabled>Guardar</button><button id="bShare" disabled>Compartir</button><button id="bOtra" hidden>Otra</button></div>
   <p class="soft" id="bookTip" hidden>1 es muy cerrada y 6 casi recta. Corrige con − y + lo que no cuadre: se queda guardado en este móvil para siempre que pases por esa curva.</p>
   <ol id="notes" hidden></ol>
 </section>
@@ -56,7 +56,7 @@
   <label>Dejar la música sonando debajo<input type="checkbox" id="oMix"></label>
   <label><span>Voz del copiloto<br><span class="soft" id="vState"></span></span><button class="big alt" id="bTest" style="flex:none;min-height:44px;padding:0 18px;font-size:15px">Probar</button></label>
   <p class="soft">Es una ayuda, no un piloto automático: no ve coches, gravilla, obras ni hielo, y el mapa puede estar mal. Conduce dentro de los límites, con el móvil en un soporte, y toca la pantalla solo parado.</p>
-  <p class="soft">Mapa y rutas: © OpenStreetMap, OpenFreeMap, OpenMapTiles, Valhalla (FOSSGIS). Altitud: SRTM y Copernicus, vía Open-Meteo. Buscador: CartoCiudad, CC BY 4.0 scne.es, y Open-Meteo. Satélite: PNOA, CC BY 4.0 scne.es. Voz: elevenlabs.io. El destino y el punto de salida se envían a esos servicios para calcular la ruta; el seguimiento por GPS se hace en el móvil.</p>
+  <p class="soft">Mapa y rutas: © OpenStreetMap, OpenFreeMap, OpenMapTiles, Valhalla (FOSSGIS). Altitud: SRTM y Copernicus, vía Open-Meteo. El tiempo: Open-Meteo, CC BY 4.0. Radares fijos: DGT, CC BY (lista de diciembre de 2025; no incluye Cataluña ni País Vasco, ni los móviles). Buscador: CartoCiudad, CC BY 4.0 scne.es, y Open-Meteo. Satélite: PNOA, CC BY 4.0 scne.es. Voz: elevenlabs.io. El destino y el punto de salida se envían a esos servicios para calcular la ruta; el seguimiento por GPS se hace en el móvil.</p>
 </section>
 
 <section id="drive" hidden>
