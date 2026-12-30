@@ -1,5 +1,5 @@
 {
-const VER = '14';
+const VER = '15';
 const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const TONE = { 1: '#c4151c', 2: '#cc3f0c', 3: '#ad5a00', 4: '#7d6d00', 5: '#1f7a4a', 6: '#176f78', X: '#4a45b5', B: '#55626d', A: '#a3245f' };
 const tone = e => e ? TONE[e.t === 'C' ? e.g : e.t === 'B' || e.t === 'A' ? e.t : 'X'] : '#26323b';
@@ -165,7 +165,7 @@ async function load() {
   if (!plans[m]) { $('sum').innerHTML = '<div class="spin"></div>'; $('hist').innerHTML = ''; $('bGo').disabled = $('bSim').disabled = true; try { const r = await ask(a, p.ll, m === 'curvy', null, p.via); if (p !== to) return; plans[m] = r; } catch (e) { if (p === to && m === mode) fail(navigator.onLine === false ? 'Estás sin internet. Hace falta para calcular la ruta.' : `Los servidores de rutas no responden (${e.message}).`); return; } }
   if (m !== mode || p !== to || $('plan').hidden) return; R = plans[m]; paintPlan(); draw(); fit(); rasantes(R);
 }
-const segs = () => { const l = !!to?.loop; $('durs').hidden = $('bOtra').hidden = !l; $('modes').hidden = l; $('durs').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === opt.vuelta)); $('bShare').disabled = !R; $('mCurvy').setAttribute('aria-pressed', mode === 'curvy'); $('mFast').setAttribute('aria-pressed', mode === 'fast'); };
+const segs = () => { const l = !!to?.loop; $('durs').hidden = !l; $('bOtra').hidden = !l || !to.via; $('modes').hidden = l; $('durs').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.m === opt.vuelta)); $('bShare').disabled = !R; $('mCurvy').setAttribute('aria-pressed', mode === 'curvy'); $('mFast').setAttribute('aria-pressed', mode === 'fast'); };
 $('mCurvy').onclick = () => { mode = 'curvy'; load(); }; $('mFast').onclick = () => { mode = 'fast'; load(); };
 function paintPlan() {
   const C = R.ev.filter(e => e.t === 'C'), n = g => C.filter(e => e.g === g).length, min = Math.round(R.time / 60);
