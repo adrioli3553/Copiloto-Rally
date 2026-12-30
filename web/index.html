@@ -16,6 +16,7 @@
 <section class="sheet" id="home">
   <div id="perm" role="status" hidden><b id="permT"></b><p id="permP"></p><button class="big" id="permB">Activar ubicación</button></div>
   <button class="field" id="where"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>¿Dónde vas?</button>
+  <button class="field" id="bLoop"><svg class="i" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></svg><span>Sorpréndeme<small>Una vuelta con curvas, y vuelves aquí</small></span></button>
   <div id="recent"></div>
   <p class="soft" style="margin:12px 0 0">También puedes mantener pulsado un punto del mapa.</p>
 </section>
@@ -29,11 +30,12 @@
 </section>
 
 <section class="sheet" id="plan" hidden>
-  <div class="title"><div><span class="cond" id="pName"></span><br><span class="soft" id="pFrom"></span></div><button class="fab" id="bClose" style="background:#2b353d;box-shadow:none" aria-label="Cerrar"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
-  <div class="seg"><button id="mCurvy" aria-pressed="true">Sin autovía</button><button id="mFast" aria-pressed="false">La rápida</button></div>
+  <div class="title"><div><span class="cond" id="pName"></span><br><span class="soft" id="pFrom"></span></div><button class="fab" id="bShare" style="background:#2b353d;box-shadow:none" aria-label="Compartir tramo" disabled><svg class="i" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5 12 3.5l4 4M6 11H5v9h14v-9h-1"/></svg></button><button class="fab" id="bClose" style="background:#2b353d;box-shadow:none" aria-label="Cerrar"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="seg" id="durs" hidden><button data-m="30">30 min</button><button data-m="60">1 hora</button><button data-m="120">2 horas</button></div>
+  <div class="seg" id="modes"><button id="mCurvy" aria-pressed="true">Sin autovía</button><button id="mFast" aria-pressed="false">La rápida</button></div>
   <div id="sum"></div><div id="hist"></div>
   <div class="acts"><button class="big alt" id="bSim">Simular</button><button class="big" id="bGo"><svg class="i" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>Arrancar</button></div>
-  <button id="book" aria-expanded="false">Ver libreta de notas</button>
+  <div class="links"><button id="book" aria-expanded="false">Ver libreta de notas</button><button id="bOtra" hidden>Otra vuelta</button></div>
   <p class="soft" id="bookTip" hidden>1 es muy cerrada y 6 casi recta. Corrige con − y + lo que no cuadre: se queda guardado en este móvil para siempre que pases por esa curva.</p>
   <ol id="notes" hidden></ol>
 </section>
@@ -49,6 +51,7 @@
   <div class="title"><div class="cond" style="font-size:32px">Ajustes</div><button class="fab" id="bOk" style="background:#2b353d;box-shadow:none" aria-label="Cerrar"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <h2>Cuándo te avisa</h2><div class="seg" id="lead" style="margin-top:8px"><button data-s="4">Justo</button><button data-s="6">Normal</button><button data-s="9">Pronto</button></div>
   <label>Cantar solo las curvas del 1 al 4<input type="checkbox" id="oHard"></label>
+  <label>Frases del copiloto de vez en cuando<input type="checkbox" id="oChispa"></label>
   <label>Efecto de radio<input type="checkbox" id="oRadio"></label>
   <label>Dejar la música sonando debajo<input type="checkbox" id="oMix"></label>
   <label><span>Voz del copiloto<br><span class="soft" id="vState"></span></span><button class="big alt" id="bTest" style="flex:none;min-height:44px;padding:0 18px;font-size:15px">Probar</button></label>
@@ -59,6 +62,8 @@
 <section id="drive" hidden>
   <div id="card"><div class="row"><svg id="glyph" viewBox="-60 -110 120 120" aria-hidden="true"></svg><div id="n" class="num"></div></div><div id="lbl"><div id="side" class="cond"></div><div id="dist" class="num"></div></div></div>
   <div id="next"></div><div style="flex:1;pointer-events:none"></div>
+  <button id="bFlag" aria-label="Apuntar un aviso"><svg class="i" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19zM12 10v5M12 17.6v.2"/></svg></button>
+  <div id="flag" hidden><p>¿Qué hay ahí? <span class="soft">Que lo toque el copiloto</span></p><div><button data-k="gravilla">Gravilla</button><button data-k="bache">Bache</button><button data-k="peligro">Peligro</button><button data-k="animales">Animales</button><button data-g="-1">Era más cerrada</button><button data-g="1">Era más abierta</button></div></div>
   <div id="bar"><div id="kmh" class="num">0</div><div id="info"><b id="st"></b><span class="soft" id="left"></span></div><button class="fab" id="bFast" hidden>×1</button><button class="fab" id="bMute" aria-label="Silenciar" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6"/></svg></button><button class="fab" id="x" aria-label="Terminar"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
 </section>
 <div id="toast" role="status" hidden></div>

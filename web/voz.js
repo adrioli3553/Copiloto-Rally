@@ -1,8 +1,8 @@
 // Voz del copiloto. voz.mp3 lleva todas las frases seguidas y voz.json dice dónde empieza y cuánto dura cada una.
 // Si falta el archivo o una frase, esa llamada la dice la voz del móvil.
 const Voz = (() => {
-  const DIST = [30, 40, 50, 60, 80, 100, 150, 200, 250, 300, 400, 500, 600, 800, 1000], OPC = ['rasante', 'ojo'];
-  const T = { HI: 'horquilla izquierda', HD: 'horquilla derecha', cierra: 'se cierra', abre: 'se abre', larga: 'larga', enlaza: 'enlaza', XI: 'cruce a la izquierda', XD: 'cruce a la derecha', SD: 'salida a la derecha', SI: 'salida a la izquierda', FI: 'mantente a la izquierda', FD: 'mantente a la derecha', M: 'incorpórate', U: 'cambio de sentido', rasante: 'rasante', ojo: 'atención',
+  const DIST = [30, 40, 50, 60, 80, 100, 150, 200, 250, 300, 400, 500, 600, 800, 1000], OPC = ['rasante', 'ojo', 'gravilla', 'bache', 'peligro', 'animales'];
+  const T = { HI: 'horquilla izquierda', HD: 'horquilla derecha', cierra: 'se cierra', abre: 'se abre', larga: 'larga', enlaza: 'enlaza', XI: 'cruce a la izquierda', XD: 'cruce a la derecha', SD: 'salida a la derecha', SI: 'salida a la izquierda', FI: 'mantente a la izquierda', FD: 'mantente a la derecha', M: 'incorpórate', U: 'cambio de sentido', rasante: 'rasante', ojo: 'atención', gravilla: 'gravilla', bache: 'bache', peligro: 'peligro', animales: 'animales', leche: 'ojo, que esta tiene mala leche', guapa: 'vaya carretera más guapa', vuelta: 'Vuelta completa. Muy buena, equipo.',
     listo: 'Copiloto listo. ¡Vamos!', recalcula: 'Recalculando', fuera: 'Te has salido de la ruta', singps: 'Sin señal de GPS', gps: 'Señal recuperada', fin: 'Fin del tramo. Buen trabajo.', prueba: 'Esto es una prueba. Tú conduces, yo canto.' };
   for (let g = 1; g <= 6; g++) { T['I' + g] = 'izquierda ' + g; T['D' + g] = 'derecha ' + g; }
   ['primera', 'segunda', 'tercera', 'cuarta', 'quinta', 'sexta', 'séptima', 'octava'].forEach((o, i) => T['R' + (i + 1)] = `rotonda, ${o} salida`);
@@ -31,7 +31,7 @@ const Voz = (() => {
     if (radio) { S.push(hiss(c, t0, t - t0, .035)); S.push(...close(c, t)); t += .17; } return { S, end: t };
   }
   return {
-    T, load, hush, has: k => !(buf && idx) || !!idx[k], mix, radio: true, setMute(m) { mute = m; if (m) hush(); }, near: m => DIST.filter(d => !(buf && idx) || idx[d]).reduce((a, b) => Math.abs(b - m) < Math.abs(a - m) ? b : a),
+    T, load, hush, has: k => !(buf && idx) || !!idx[k], rec: k => !!(buf && idx?.[k]), mix, radio: true, setMute(m) { mute = m; if (m) hush(); }, near: m => DIST.filter(d => !(buf && idx) || idx[d]).reduce((a, b) => Math.abs(b - m) < Math.abs(a - m) ? b : a),
     async unlock(mezcla) { // hay que llamarlo desde un toque: el iPhone no deja sonar nada antes
       try { if (navigator.audioSession) navigator.audioSession.type = mezcla ? 'transient' : 'playback'; } catch {}
       ctx ||= new (window.AudioContext || window.webkitAudioContext)(); ctx.resume();
