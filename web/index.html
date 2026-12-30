@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Copiloto</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Copiloto"><meta name="theme-color" content="#0d1114">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="stylesheet" href="maplibre-gl.css"><link rel="stylesheet" href="app.css"></head>
+<body>
+<div id="map"></div>
+<div id="brand" class="num">Copiloto</div>
+<div class="fabs" id="fabs">
+  <button class="fab" id="bOpts" aria-label="Ajustes"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+  <button class="fab" id="bSat" aria-label="Vista satélite" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5zM3 13l9 5 9-5"/></svg></button>
+  <button class="fab" id="bMe" aria-label="Centrar en mi ubicación" aria-pressed="true"><svg class="i" viewBox="0 0 24 24"><path d="m4 11 16-7-7 16-2-7z"/></svg></button>
+</div>
+
+<section class="sheet" id="home">
+  <div id="perm" role="status" hidden><b id="permT"></b><p id="permP"></p><button class="big" id="permB">Activar ubicación</button></div>
+  <button class="field" id="where"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>¿Dónde vas?</button>
+  <div id="recent"></div>
+  <p class="soft" style="margin:12px 0 0">También puedes mantener pulsado un punto del mapa.</p>
+</section>
+
+<section id="search" hidden>
+  <div class="top"><div class="two">
+    <label class="field"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></svg><input id="qa" placeholder="Tu ubicación" autocomplete="off" autocorrect="off" enterkeyhint="search" aria-label="Desde"></label>
+    <label class="field"><svg class="i" viewBox="0 0 24 24"><path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg><input id="qb" placeholder="¿Dónde vas?" autocomplete="off" autocorrect="off" enterkeyhint="search" aria-label="Destino"></label>
+  </div><button class="fab" id="bBack" aria-label="Cerrar"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div id="res"></div>
+</section>
+
+<section class="sheet" id="plan" hidden>
+  <div class="title"><div><span class="cond" id="pName"></span><br><span class="soft" id="pFrom"></span></div><button class="fab" id="bClose" style="background:#2b353d;box-shadow:none" aria-label="Cerrar"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="seg"><button id="mCurvy" aria-pressed="true">Sin autovía</button><button id="mFast" aria-pressed="false">La rápida</button></div>
+  <div id="sum"></div><div id="hist"></div>
+  <div class="acts"><button class="big alt" id="bSim">Simular</button><button class="big" id="bGo"><svg class="i" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg>Arrancar</button></div>
+  <button id="book" aria-expanded="false">Ver libreta de notas</button>
+  <p class="soft" id="bookTip" hidden>1 es muy cerrada y 6 casi recta. Corrige con − y + lo que no cuadre: se queda guardado en este móvil para siempre que pases por esa curva.</p>
+  <ol id="notes" hidden></ol>
+</section>
+
+<section class="sheet" id="opts" hidden>
+  <div class="title"><div class="cond" style="font-size:32px">Ajustes</div><button class="fab" id="bOk" style="background:#2b353d;box-shadow:none" aria-label="Cerrar"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <h2>Cuándo te avisa</h2><div class="seg" id="lead" style="margin-top:8px"><button data-s="4">Justo</button><button data-s="6">Normal</button><button data-s="9">Pronto</button></div>
+  <label>Cantar solo las curvas del 1 al 4<input type="checkbox" id="oHard"></label>
+  <label>Efecto de radio<input type="checkbox" id="oRadio"></label>
+  <label>Dejar la música sonando debajo<input type="checkbox" id="oMix"></label>
+  <label><span>Voz del copiloto<br><span class="soft" id="vState"></span></span><button class="big alt" id="bTest" style="flex:none;min-height:44px;padding:0 18px;font-size:15px">Probar</button></label>
+  <p class="soft">Es una ayuda, no un piloto automático: no ve coches, gravilla, obras ni hielo, y el mapa puede estar mal. Conduce dentro de los límites, con el móvil en un soporte, y toca la pantalla solo parado.</p>
+  <p class="soft">Mapa y rutas: © OpenStreetMap, OpenFreeMap, OpenMapTiles, Valhalla (FOSSGIS). Altitud: SRTM y Copernicus, vía Open-Meteo. Buscador: CartoCiudad, CC BY 4.0 scne.es, y Open-Meteo. Satélite: PNOA, CC BY 4.0 scne.es. Voz: elevenlabs.io. El destino y el punto de salida se envían a esos servicios para calcular la ruta; el seguimiento por GPS se hace en el móvil.</p>
+</section>
+
+<section id="drive" hidden>
+  <div id="card"><div class="row"><svg id="glyph" viewBox="-60 -110 120 120" aria-hidden="true"></svg><div id="n" class="num"></div></div><div id="lbl"><div id="side" class="cond"></div><div id="dist" class="num"></div></div></div>
+  <div id="next"></div><div style="flex:1;pointer-events:none"></div>
+  <div id="bar"><div id="kmh" class="num">0</div><div id="info"><b id="st"></b><span class="soft" id="left"></span></div><button class="fab" id="bFast" hidden>×1</button><button class="fab" id="bMute" aria-label="Silenciar" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6"/></svg></button><button class="fab" id="x" aria-label="Terminar"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+</section>
+<div id="toast" role="status" hidden></div>
+<script src="maplibre-gl.js"></script><script src="motor.js"></script><script src="voz.js"></script><script src="buscador.js"></script><script src="app.js"></script>
+</body></html>

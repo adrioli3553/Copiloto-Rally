@@ -1,0 +1,2 @@
+const M=require('../web/motor.js'),L=require('./villarejo-villamanrique.json');const X=[["X","I",8],["X","I",9],["R",2,21],["X","D",31],["X","I",46],["R",2,250],["X","I",286],["X","I",295]].map(([t,a,i])=>t==='R'?{t,n:a,i,j:i+3}:{t,side:a,i});
+const r=M.analyse(L,X);console.log((r.len/1000).toFixed(2),'km curvas',r.curves.length);console.log(r.ev.map(e=>(e.t==='C'?e.side+e.g+(e.long?'L':'')+(e.mod?e.mod[0]:'')+'['+e.ang+'º r'+e.r+']':e.t+(e.n||e.side))+'@'+Math.round(e.d)).join('  '));

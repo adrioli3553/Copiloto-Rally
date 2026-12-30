@@ -1,0 +1,260 @@
+{
+const VER = '7';
+const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const TONE = { 1: '#c4151c', 2: '#cc3f0c', 3: '#ad5a00', 4: '#7d6d00', 5: '#1f7a4a', 6: '#176f78', X: '#4a45b5', B: '#55626d' };
+const tone = e => e ? TONE[e.t === 'C' ? e.g : e.t === 'B' ? 'B' : 'X'] : '#26323b';
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('copiloto2.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('copiloto2.' + k, JSON.stringify(v)); } catch {} } };
+const km = m => m >= 1000 ? (m / 1000).toFixed(m < 10000 ? 1 : 0).replace('.', ',') + ' km' : Math.round(m / 10) * 10 + ' m';
+const far = (a, b) => { const p = Motor.projector(a[0], a[1]).xy(b); return Math.hypot(...p); };
+let toastT; const toast = (t, ms = 3500) => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, ms); };
+const opt = store.get('ajustes', { lead: 6, hard: false, mix: false, sat: false, radio: true }); opt.radio ??= true; Voz.radio = opt.radio;
+let me = null, from = null, to = null, mode = 'curvy', plans = {}, R = null, run = null, pos = 0;
+
+/* ---------- Mapa ---------- */
+const PAINT = { background: ['background-color', '#0f1417'], water: ['fill-color', '#142633'], waterway: ['line-color', '#1b3445'], landcover_wood: ['fill-color', '#13201a'], landuse_park: ['fill-color', '#14231b'], landuse_residential: ['fill-color', '#161c21'], building: ['fill-color', '#1d252b'], highway_path: ['line-color', '#222b32'], highway_minor: ['line-color', '#2c363f'], highway_major_casing: ['line-color', '#10161a'], highway_major_inner: ['line-color', '#46535e'], highway_major_subtle: ['line-color', '#3a4650'], highway_motorway_casing: ['line-color', '#10161a'], highway_motorway_inner: ['line-color', '#5a6873'], highway_motorway_subtle: ['line-color', '#46535e'] };
+const EMPTY = { type: 'FeatureCollection', features: [] };
+let map, ready, meMark, puck;
+async function initMap() {
+  let style; try { style = await (await fetch('https://tiles.openfreemap.org/styles/dark')).json(); } catch { style = { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#0f1417' } }] }; }
+  for (const l of style.layers) { const p = PAINT[l.id]; if (p) l.paint = { ...l.paint, [p[0]]: p[1] }; if (l.type === 'symbol') l.paint = { ...l.paint, 'text-color': '#b6c2cb', 'text-halo-color': '#0f1417', 'text-halo-width': 1.4 }; }
+  map = new maplibregl.Map({ container: 'map', style, center: store.get('centro', [-3.7, 40.25]), zoom: 10, attributionControl: false, maxPitch: 70, fadeDuration: 100 });
+  map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '© OpenStreetMap' }), 'bottom-left');
+  window.map = map;
+  await new Promise(r => map.isStyleLoaded() ? r() : map.once('style.load', r));
+  const L = map.getStyle().layers, first = L[L.findLastIndex(l => l.type === 'line' && /^(highway|railway)/.test(l.id)) + 1]?.id; // encima de las carreteras y debajo de los nombres
+  map.addSource('sat', { type: 'raster', tileSize: 256, maxzoom: 19, attribution: 'PNOA CC BY 4.0 scne.es', tiles: ['https://www.ign.es/wmts/pnoa-ma?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=OI.OrthoimageCoverage&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}'] });
+  map.addLayer({ id: 'sat', type: 'raster', source: 'sat', layout: { visibility: opt.sat ? 'visible' : 'none' }, paint: { 'raster-brightness-max': .8 } }, first);
+  map.addSource('ruta', { type: 'geojson', data: EMPTY }); map.addSource('curvas', { type: 'geojson', data: EMPTY });
+  const w = (a, b, c) => ['interpolate', ['exponential', 1.5], ['zoom'], 9, a, 14, b, 18, c], round = { 'line-cap': 'round', 'line-join': 'round' };
+  map.addLayer({ id: 'r0', type: 'line', source: 'ruta', layout: round, paint: { 'line-color': '#05080a', 'line-width': w(5, 12, 40), 'line-opacity': .8 } }, first);
+  map.addLayer({ id: 'r1', type: 'line', source: 'ruta', layout: round, paint: { 'line-color': '#fff', 'line-width': w(2.5, 6, 24) } }, first);
+  map.addLayer({ id: 'c1', type: 'line', source: 'curvas', layout: round, paint: { 'line-color': ['match', ['get', 'g'], 1, '#ff2a32', 2, '#ff6326', 3, '#ff9a1f', 4, '#f2d600', 5, '#35d07f', '#2fc4d3'], 'line-width': w(3.5, 9, 30) } }, first);
+  map.on('dragstart', () => setFollow(false));
+  let hold; map.on('touchstart', e => { clearTimeout(hold); if (e.points.length === 1 && !run) hold = setTimeout(() => pickPoint(e.lngLat), 600); }); for (const ev of ['touchmove', 'touchend', 'touchcancel', 'movestart']) map.on(ev, () => clearTimeout(hold)); map.on('contextmenu', e => !run && pickPoint(e.lngLat));
+}
+ready = initMap();
+const pickPoint = l => goTo({ name: 'Punto del mapa', sub: `${l.lat.toFixed(4)}, ${l.lng.toFixed(4)}`, ll: [l.lat, l.lng] });
+function draw() {
+  const line = (a, b) => R.pts.slice(Math.max(0, Math.round(a / 5)), Math.round(b / 5) + 1).map(p => { const [la, lo] = R.pr.ll(p); return [lo, la]; });
+  map.getSource('ruta').setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line(0, R.len) } });
+  map.getSource('curvas').setData({ type: 'FeatureCollection', features: R.ev.filter(e => e.t === 'C').map(e => ({ type: 'Feature', properties: { g: e.g }, geometry: { type: 'LineString', coordinates: line(e.d, e.e) } })) });
+}
+function fit() { map.stop(); map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); const b = new maplibregl.LngLatBounds(); R.line.forEach(([a, o]) => b.extend([o, a])); const wide = innerWidth >= 700; map.fitBounds(b, { padding: wide ? { left: 480, top: 60, right: 90, bottom: 60 } : { top: innerHeight < 740 ? 50 : 90, left: 40, right: 74, bottom: Math.min(innerHeight - 160, $('plan').offsetHeight + 14) }, pitch: 0, bearing: 0, duration: 700 }); }
+function sheetPad() { const s = ['home', 'plan', 'opts'].map($).find(e => !e.hidden); document.documentElement.style.setProperty('--sheet', (s && innerWidth < 700 ? s.offsetHeight : run ? 96 : 0) + 'px'); }
+function show(id) { for (const s of ['home', 'plan', 'opts', 'drive', 'search']) $(s).hidden = s !== id; $('brand').hidden = id !== 'home'; $('fabs').hidden = id === 'drive' || id === 'search'; sheetPad(); }
+
+/* ---------- Ubicación: el GPS está siempre encendido y el mapa te sigue ---------- */
+let gpsId = null, gpsState = 'buscando', lastP = null, meT = 0, follow = true, zoomed = false, busy = 0, waiters = [], retryT, slowT;
+const PERM = {
+  no: ['No tengo permiso para ver dónde estás', 'En el iPhone: Ajustes > Privacidad y seguridad > Localización > Sitios web de Safari. Pon «Al usar la app» y activa «Ubicación exacta». Después vuelve aquí y toca el botón.'],
+  lento: ['Buscando tu posición…', 'El GPS está tardando. Si estás dentro de un edificio, acércate a una ventana o sal fuera.'],
+  otra: ['Abre esta página en Safari', 'Dentro de otra app (WhatsApp, Claude, Instagram…) el iPhone puede no dar la ubicación. Copia el enlace y pégalo en Safari.']
+};
+const inApp = /iPhone|iPad/.test(navigator.userAgent) && !/Safari\//.test(navigator.userAgent) && !navigator.standalone;
+function perm(k) { $('perm').hidden = !k; if (k) { $('permT').textContent = PERM[k][0]; $('permP').textContent = PERM[k][1]; $('permB').hidden = k === 'otra'; } sheetPad(); }
+function setFollow(f) { follow = f; $('bMe').setAttribute('aria-pressed', f); if (f && me) center(true); }
+function center(now) { // tú en el centro del trozo de mapa que se ve; en marcha, el mapa gira contigo
+  if (run || !me || !map || $('home').hidden) return; if (now) busy = performance.now() + 700; else if (performance.now() < busy) return; const c = lastP.coords, mov = c.heading >= 0 && c.speed > 2.5; // no corto la animación de acercarme a ti
+  map.easeTo({ center: [me[1], me[0]], zoom: zoomed && !now ? map.getZoom() : 16, bearing: mov ? c.heading : now ? 0 : map.getBearing(), pitch: mov ? 50 : now ? 0 : map.getPitch(), padding: innerWidth < 700 ? { top: 0, left: 0, right: 0, bottom: $('home').offsetHeight } : { top: 0, right: 0, bottom: 0, left: 440 }, duration: now ? 600 : 950, easing: t => t, essential: true }); zoomed = true;
+}
+function gpsFix(p) {
+  const c = p.coords; if (lastP && c.accuracy > 200 && lastP.coords.accuracy < 60 && Date.now() - meT < 15000) return; // no cambio un punto bueno por uno aproximado
+  const first = !me; me = [c.latitude, c.longitude]; meT = Date.now(); lastP = p; gpsState = 'ok'; clearTimeout(slowT); if (!$('perm').hidden) perm(null);
+  if (first) store.set('centro', [me[1], me[0]]); waiters.splice(0).forEach(w => w.ok(me));
+  if (run) { if (!run.sim) onFix(p); return; }
+  ready.then(() => { if (run) return; if (!meMark) { const d = document.createElement('div'); d.className = 'me'; d.innerHTML = '<svg viewBox="0 0 60 60" width="60" height="60"><path d="M30 2 42 22H18z" fill="#3d8bff"/></svg>'; meMark = new maplibregl.Marker({ element: d, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([me[1], me[0]]).addTo(map); }
+    meMark.setLngLat([me[1], me[0]]); const mov = c.heading >= 0 && c.speed > 1.5; meMark.getElement().classList.toggle('mov', mov); if (mov) meMark.setRotation(c.heading); if (follow) center(first); });
+}
+function gpsErr(e) {
+  if (e.code === 1) { gpsState = 'no'; clearTimeout(slowT); perm('no'); waiters.splice(0).forEach(w => w.no(e)); if (run && !run.sim) $('st').textContent = 'Sin permiso de ubicación'; return; }
+  if (run && !run.sim) $('st').textContent = 'Sin señal de GPS'; clearTimeout(retryT); retryT = setTimeout(gpsOn, 2500); // sin señal: sigue intentándolo
+}
+function gpsOn() {
+  if (!navigator.geolocation) return gpsErr({ code: 1 }); if (gpsId != null) navigator.geolocation.clearWatch(gpsId); clearTimeout(retryT);
+  gpsId = navigator.geolocation.watchPosition(gpsFix, gpsErr, { enableHighAccuracy: true, maximumAge: 1000, timeout: 25000 });
+  if (!me) { navigator.geolocation.getCurrentPosition(gpsFix, () => {}, { enableHighAccuracy: false, maximumAge: 300000, timeout: 15000 }); clearTimeout(slowT); slowT = setTimeout(() => { if (!me && gpsState !== 'no') perm(inApp ? 'otra' : 'lento'); }, 9000); } // la aproximada llega antes que la exacta
+}
+const here = (ms = 30000) => new Promise((ok, no) => { if (me && Date.now() - meT < 60000) return ok(me); const w = { ok, no }; waiters.push(w); if (gpsState === 'no' || !me) gpsOn(); setTimeout(() => { const i = waiters.indexOf(w); if (i >= 0) { waiters.splice(i, 1); me ? ok(me) : no({ code: 3 }); } }, ms); });
+$('permB').onclick = () => { gpsState = 'buscando'; gpsOn(); toast('Buscando tu ubicación…'); };
+$('bMe').onclick = () => { if (!$('plan').hidden) return void fit(); if (!me) { gpsOn(); toast(gpsState === 'no' ? 'No tengo permiso de ubicación' : 'Buscando tu ubicación…'); } zoomed = false; setFollow(true); };
+$('bSat').onclick = () => { opt.sat = !opt.sat; store.set('ajustes', opt); $('bSat').setAttribute('aria-pressed', opt.sat); map?.setLayoutProperty('sat', 'visibility', opt.sat ? 'visible' : 'none'); }; $('bSat').setAttribute('aria-pressed', opt.sat);
+
+/* ---------- Buscador ---------- */
+const PIN = '<svg class="i" viewBox="0 0 24 24"><path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>', CLOCK = '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+let results = [], act = 'b', qT, qN = 0;
+const row = (p, i, ic) => `<button class="item" data-i="${i}">${ic}<span><b>${esc(p.name)}</b><small>${esc(p.sub)}</small></span>${me && p.ll ? `<small>${km(far(me, p.ll))}</small>` : ''}</button>`;
+const recents = () => store.get('recientes', []);
+function paintRecent() { const r = recents().slice(0, 3); $('recent').innerHTML = r.length ? '<h2>Recientes</h2>' + r.map((p, i) => row(p, i, CLOCK)).join('') : ''; sheetPad(); }
+$('recent').onclick = e => { const b = e.target.closest('[data-i]'); if (b) goTo(recents()[b.dataset.i]); };
+function openSearch(which = 'b') { show('search'); act = which; $('qa').value = from ? from.name : ''; $('qb').value = ''; results = recents(); $('res').innerHTML = results.map((p, i) => row(p, i, CLOCK)).join(''); $('q' + which).focus(); }
+for (const k of ['a', 'b']) { $('q' + k).onfocus = () => { act = k; $('qa').parentNode.classList.toggle('on', k === 'a'); $('qb').parentNode.classList.toggle('on', k === 'b'); $('q' + k).select(); }; $('q' + k).oninput = () => { clearTimeout(qT); act = k; if (k === 'a' && !$('qa').value.trim()) from = null; qT = setTimeout(() => find($('q' + k).value.trim()), 280); }; $('q' + k).onkeydown = e => { if (e.key === 'Enter' && results[0]) choose(0); }; }
+async function find(q) {
+  if (q.length < 3) return; const n = ++qN;
+  try { const r = await Buscar.find(q); if (n !== qN) return; results = r; $('res').innerHTML = r.map((p, i) => row(p, i, PIN)).join('') || '<p class="soft">No encuentro ese sitio. Prueba con el nombre del pueblo o con la calle y el pueblo.</p>'; }
+  catch { if (n === qN) $('res').innerHTML = '<p class="soft">No hay conexión con el buscador. Inténtalo otra vez.</p>'; }
+}
+async function choose(i) {
+  let p = results[i]; if (!p) return; qN++; const which = act;
+  try { p = await Buscar.sitio(p); } catch { toast('No consigo situar ese sitio. Prueba con otro resultado.'); return; }
+  if (which === 'a' && to) { from = p; goTo(to); } else if (which === 'a') { from = p; $('qa').value = p.name; $('res').innerHTML = ''; results = []; act = 'b'; $('qb').focus(); } else goTo(p);
+}
+$('res').onclick = e => { const b = e.target.closest('[data-i]'); if (b) choose(+b.dataset.i); };
+$('where').onclick = () => openSearch(); $('bBack').onclick = () => { document.activeElement?.blur(); if (to && R) show('plan'); else { show('home'); setFollow(true); } };
+
+/* ---------- Ruta ---------- */
+const JX = { 10: ['X', 'D'], 11: ['X', 'D'], 14: ['X', 'I'], 15: ['X', 'I'], 12: ['U', 'D'], 13: ['U', 'I'], 18: ['X', 'D'], 19: ['X', 'I'], 20: ['S', 'D'], 21: ['S', 'I'], 23: ['F', 'D'], 24: ['F', 'I'], 25: ['M', ''], 37: ['M', ''], 38: ['M', ''] };
+let lastAsk = 0;
+const pide = async (u, ms) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { const r = await fetch(u, { signal: c.signal }); return await r.json(); } finally { clearTimeout(t); } };
+async function ask(a, b, curvy, heading) { // primero Valhalla (sabe evitar autovías); si no responde, dos servidores OSRM
+  const wait = lastAsk + 1100 - Date.now(); lastAsk = Date.now() + Math.max(0, wait); if (wait > 0) await new Promise(r => setTimeout(r, wait)); // los servidores piden una consulta por segundo
+  const q = { locations: [{ lat: a[0], lon: a[1], ...(heading != null ? { heading: Math.round(heading), heading_tolerance: 60 } : {}) }, { lat: b[0], lon: b[1] }], costing: 'auto', costing_options: { auto: { use_highways: curvy ? 0 : 1, use_tracks: 0, use_tolls: .3 } }, language: 'es-ES' }, why = [];
+  try { const j = await pide('https://valhalla1.openstreetmap.de/route?json=' + encodeURIComponent(JSON.stringify(q)), 12000); if (j.trip) return parse(j.trip); why.push('V' + (j.error_code || '?')); } catch (e) { why.push('V ' + e.name); }
+  for (const h of ['https://routing.openstreetmap.de/routed-car', 'https://router.project-osrm.org']) try { const j = await pide(`${h}/route/v1/driving/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=polyline6&steps=true`, 12000); if (j.routes?.[0]) { if (curvy) toast('El servidor que evita autovías no responde: te doy la ruta normal', 5000); return parseOSRM(j.routes[0]); } why.push('O ' + j.code); } catch (e) { why.push('O ' + e.name); }
+  throw Error(why.join(', '));
+}
+function parse(trip) {
+  const line = [], X = [];
+  for (const leg of trip.legs) { const o = line.length; line.push(...Motor.decode(leg.shape)); for (const m of leg.maneuvers) { if (m.type === 26) X.push({ t: 'R', n: Math.min(8, Math.max(1, m.roundabout_exit_count || 1)), i: o + m.begin_shape_index, j: o + m.end_shape_index, road: (m.street_names || [])[0] }); else if (JX[m.type]) X.push({ t: JX[m.type][0], side: JX[m.type][1], i: o + m.begin_shape_index, road: (m.street_names || [])[0] }); } }
+  return ficha(line, X, trip.summary.time);
+}
+function parseOSRM(r) {
+  const line = Motor.decode(r.geometry), X = []; let k = 0; const idx = ([lo, la]) => { let m = 1e9, b = k; for (let i = k; i < line.length; i++) { const d = Math.abs(line[i][0] - la) + Math.abs(line[i][1] - lo); if (d < m) { m = d; b = i; if (d < 2e-6) break; } } return k = b; };
+  const S = r.legs[0].steps, I = S.map(s => idx(s.maneuver.location));
+  S.forEach((s, n) => { const { type: t, modifier: m = '', exit } = s.maneuver, side = /left/.test(m) ? 'I' : /right/.test(m) ? 'D' : '', road = s.ref || s.name, x = { i: I[n], road };
+    if (t === 'roundabout' || t === 'rotary') X.push({ ...x, t: 'R', n: Math.min(8, Math.max(1, exit || 1)), j: I[n + 1] }); else if (t === 'merge') X.push({ ...x, t: 'M', side: '' }); else if (m === 'uturn') X.push({ ...x, t: 'U', side: 'I' }); else if (!side) return; else if (t === 'off ramp') X.push({ ...x, t: 'S', side }); else if (t === 'fork' || (t === 'turn' && /slight/.test(m))) X.push({ ...x, t: 'F', side }); else if (/^(turn|end of road|on ramp|roundabout turn)$/.test(t) || (t === 'continue' && !/slight/.test(m))) X.push({ ...x, t: 'X', side }); });
+  return ficha(line, X, r.duration);
+}
+function ficha(line, X, time) {
+  const r = Motor.analyse(line, X); r.line = line; r.time = time;
+  const fix = store.get('notas', []); for (const e of r.ev) if (e.t === 'C') { e.g0 = e.g; e.ll = r.pr.ll(r.pts[Math.min(r.pts.length - 1, Math.round(e.apex / 5))]); const f = fix.find(f => f.s === e.side && Math.abs(f.ll[0] - e.ll[0]) < 4e-4 && far(f.ll, e.ll) < 25); if (f) e.g = f.g; }
+  return r;
+}
+async function rasantes(r) { // cambios de rasante: solo los que ven dos modelos de altitud distintos
+  if (r.alt || r.len > 150000) return; r.alt = true;
+  try {
+    const at = d => { const [a, o] = r.pr.ll(r.pts[Math.min(r.pts.length - 1, Math.max(0, Math.round(d / 5)))]); return { lat: +a.toFixed(6), lon: +o.toFixed(6) }; }, P = []; for (let d = 0; d <= r.len; d += 30) P.push(at(d));
+    const h = (await (await fetch('https://valhalla1.openstreetmap.de/height', { method: 'POST', body: JSON.stringify({ shape: P, height_precision: 1 }) })).json()).height; if (!h) return;
+    const z = h.map((_, i) => { let t = 0, n = 0; for (let j = -2; j <= 2; j++) if (h[i + j] != null) { const w = 3 - Math.abs(j); t += h[i + j] * w; n += w; } return t / n; }), q = i => i < 3 || i > z.length - 4 ? 0 : (z[i - 3] + z[i + 3] - 2 * z[i]) / .9;
+    let c = z.map((_, i) => i).filter(i => q(i) <= -6.5 && [1, 2, 3, 4].every(k => q(i) <= q(i - k) && q(i) <= q(i + k))).slice(0, 99); if (!c.length) return; const ok = [];
+    for (let k = 0; k < c.length; k += 33) { const s = c.slice(k, k + 33), t = s.flatMap(i => [at(i * 30 - 90), at(i * 30), at(i * 30 + 90)]), e = (await (await fetch(`https://api.open-meteo.com/v1/elevation?latitude=${t.map(p => p.lat)}&longitude=${t.map(p => p.lon)}`)).json()).elevation; if (e) s.forEach((i, n) => (e[3 * n] + e[3 * n + 2] - 2 * e[3 * n + 1]) / .9 <= -2.4 && ok.push(i * 30)); }
+    r.ev.push(...ok.filter(d => !r.ev.some(x => x.t !== 'C' && Math.abs(x.d - d) < 60)).map(d => ({ t: 'B', d: d - 15, e: d + 15, apex: d }))); r.ev.sort((a, b) => a.d - b.d); if (R === r) { shown = undefined; if (!$('notes').hidden) notes(); }
+  } catch {}
+}
+function fail(t) { $('pFrom').textContent = t; $('hist').innerHTML = ''; $('sum').innerHTML = '<div class="acts" style="grid-column:1/-1;margin:0"><button class="big alt" data-do="salida">Elegir salida</button><button class="big" data-do="otra">Reintentar</button></div>'; sheetPad(); }
+$('sum').onclick = e => { const d = e.target.closest('[data-do]')?.dataset.do; if (d === 'otra') goTo(to); if (d === 'salida') { openSearch('a'); } };
+async function goTo(p) {
+  document.activeElement?.blur(); to = p; plans = {}; R = null; mode = 'curvy'; await ready;
+  const rec = [p, ...recents().filter(r => r.name !== p.name || r.sub !== p.sub)].slice(0, 12); if (p.name !== 'Punto del mapa') store.set('recientes', rec);
+  show('plan'); $('pName').textContent = p.name; $('pFrom').textContent = from ? 'Desde ' + from.name : me ? 'Desde tu ubicación' : 'Buscando tu ubicación…'; $('sum').innerHTML = '<div class="spin"></div>'; $('hist').innerHTML = ''; $('bGo').disabled = $('bSim').disabled = true; shut(); segs();
+  if (!from) try { await here(); } catch (e) { if (p === to) fail(e.code === 1 ? 'No tengo permiso para ver tu ubicación. Actívalo en Ajustes > Privacidad y seguridad > Localización > Sitios web de Safari, o elige tú la salida.' : 'El GPS no responde todavía. Reintenta, o elige tú la salida.'); return; }
+  if (p === to) await load();
+}
+async function load() {
+  const p = to, m = mode, a = from?.ll || me; segs(); $('pFrom').textContent = 'Desde ' + (from ? from.name : 'tu ubicación');
+  if (!plans[m]) { $('sum').innerHTML = '<div class="spin"></div>'; $('hist').innerHTML = ''; $('bGo').disabled = $('bSim').disabled = true; try { const r = await ask(a, p.ll, m === 'curvy'); if (p !== to) return; plans[m] = r; } catch (e) { if (p === to && m === mode) fail(navigator.onLine === false ? 'Estás sin internet. Hace falta para calcular la ruta.' : `Los servidores de rutas no responden (${e.message}).`); return; } }
+  if (m !== mode || p !== to || $('plan').hidden) return; R = plans[m]; paintPlan(); draw(); fit(); rasantes(R);
+}
+const segs = () => { $('mCurvy').setAttribute('aria-pressed', mode === 'curvy'); $('mFast').setAttribute('aria-pressed', mode === 'fast'); };
+$('mCurvy').onclick = () => { mode = 'curvy'; load(); }; $('mFast').onclick = () => { mode = 'fast'; load(); };
+function paintPlan() {
+  const C = R.ev.filter(e => e.t === 'C'), n = g => C.filter(e => e.g === g).length, min = Math.round(R.time / 60);
+  $('sum').innerHTML = [[km(R.len).replace(/ .*/, ''), R.len >= 1000 ? 'km' : 'm'], [min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}` : min, min >= 60 ? 'de viaje' : 'minutos'], [C.length, C.length === 1 ? 'curva' : 'curvas']].map(([b, s]) => `<div><b class="num">${b}</b><span>${s}</span></div>`).join('');
+  $('hist').innerHTML = [1, 2, 3, 4, 5, 6].map(g => `<div class="${n(g) ? '' : 'z'}" style="background:${TONE[g]}"><span class="num">${g}</span><small>${n(g)}</small></div>`).join(''); $('hist').setAttribute('aria-label', 'Curvas de cada número');
+  $('bGo').disabled = $('bSim').disabled = false; if (!$('notes').hidden) notes(); sheetPad();
+}
+const ARROW = s => `<svg class="i" viewBox="0 0 24 24" style="stroke-width:3">${s === 'I' ? '<path d="M19 20v-6a5 5 0 0 0-5-5H5M10 4 5 9l5 5"/>' : '<path d="M5 20v-6a5 5 0 0 1 5-5h9M14 4l5 5-5 5"/>'}</svg>`, RING = '<svg class="i" viewBox="0 0 24 24" style="stroke-width:3"><circle cx="12" cy="9" r="5.5"/><path d="M12 15v7"/></svg>', UP = '<svg class="i" viewBox="0 0 24 24" style="stroke-width:3"><path d="M12 21V4M6 10l6-6 6 6"/></svg>';
+const HILL = '<svg class="i" viewBox="0 0 24 24" style="stroke-width:3"><path d="M2 19c6 0 6-12 10-12s4 12 10 12"/></svg>', icon = e => e.t === 'B' ? HILL : e.t === 'R' ? RING : e.t === 'M' ? UP : ARROW(e.side), cap = s => s[0].toUpperCase() + s.slice(1);
+const keys = e => e.t === 'C' ? [e.hair ? 'H' + e.side : e.side + e.g, ...(e.long ? ['larga'] : []), ...(e.mod ? [e.mod] : [])] : [e.t === 'B' ? 'rasante' : e.t === 'R' ? 'R' + e.n : e.t === 'M' || e.t === 'U' ? e.t : e.t + e.side];
+const phrase = e => cap(keys(e).map(k => Voz.T[k]).join(' '));
+function shut() { $('notes').hidden = $('bookTip').hidden = true; $('book').textContent = 'Ver libreta de notas'; $('book').setAttribute('aria-expanded', false); }
+$('book').onclick = () => { if (!$('notes').hidden) { shut(); sheetPad(); return; } if (!R) return; $('notes').hidden = $('bookTip').hidden = false; $('book').textContent = 'Cerrar libreta'; $('book').setAttribute('aria-expanded', true); notes(); };
+let shownN = 80;
+function notes() { const N = R.ev.slice(0, shownN); $('notes').innerHTML = N.map((e, i) => `<li><span class="chip num" style="background:${tone(e)}">${e.t === 'C' ? e.g : icon(e)}</span><span>${esc(phrase(e))}<br><small class="soft">${(e.d / 1000).toFixed(1).replace('.', ',')} km${e.t === 'C' ? `, radio ${e.r} m${e.g !== e.g0 ? `, era ${e.g0}` : ''}` : e.road ? ', ' + esc(e.road) : ''}</small></span>${e.t === 'C' ? `<button data-i="${i}" data-n="-1" aria-label="Más cerrada">−</button><button data-i="${i}" data-n="1" aria-label="Más abierta">+</button>` : ''}</li>`).join('') + (R.ev.length > shownN ? '<li style="display:block"><button data-more style="width:100%;font-size:16px">Ver más</button></li>' : ''); }
+$('notes').onclick = ev => { const b = ev.target.closest('button'); if (!b) return; if ('more' in b.dataset) { shownN += 200; return notes(); } const e = R.ev[b.dataset.i]; e.g = Math.min(6, Math.max(1, e.g + +b.dataset.n)); if (e.g > 2) e.hair = false; const f = store.get('notas', []).filter(f => !(f.s === e.side && far(f.ll, e.ll) < 25)); if (e.g !== e.g0) f.push({ ll: e.ll, s: e.side, g: e.g }); store.set('notas', f); paintPlan(); draw(); };
+$('bClose').onclick = () => { to = null; R = null; map.getSource('ruta').setData(EMPTY); map.getSource('curvas').setData(EMPTY); from = null; paintRecent(); show('home'); zoomed = false; setFollow(true); };
+
+/* ---------- Ajustes ---------- */
+let back = 'home'; $('bOpts').onclick = () => { back = $('plan').hidden ? 'home' : 'plan'; show('opts'); Voz.load.then(ok => $('vState').textContent = ok ? 'ElevenLabs' : 'La del iPhone, hasta que añadas voz.mp3'); }; $('bOk').onclick = () => { show(back); if (back === 'home') paintRecent(); };
+const leads = () => document.querySelectorAll('#lead button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.s === opt.lead)); leads();
+$('lead').onclick = e => { const s = e.target.dataset.s; if (s) { opt.lead = +s; store.set('ajustes', opt); leads(); } };
+for (const [id, k] of [['oHard', 'hard'], ['oMix', 'mix'], ['oRadio', 'radio']]) { $(id).checked = opt[k]; $(id).onchange = () => { opt[k] = $(id).checked; Voz.radio = opt.radio; store.set('ajustes', opt); }; }
+$('bTest').onclick = async e => { e.preventDefault(); await Voz.unlock(opt.mix); Voz.say(['100', 'D3', 'cierra', 'enlaza', 'I5']); };
+
+/* ---------- En marcha ---------- */
+let said, shown, fix, prev, off, wake, cam, mute = false, lastRe = 0, lost = false;
+const sung = e => e.t !== 'C' || !opt.hard || e.g <= 4;
+function near(ll, a = 0, b = R.pts.length) { const q = R.pr.xy(ll); let m = 1e9, i = 0; for (let n = Math.max(0, a); n < Math.min(R.pts.length, b); n++) { const d = Math.hypot(R.pts[n][0] - q[0], R.pts[n][1] - q[1]); if (d < m) { m = d; i = n; } } return { d: i * 5, off: m }; }
+const head = d => { const i = Math.min(R.pts.length - 2, Math.max(0, Math.round(d / 5))), a = R.pts[i], b = R.pts[Math.min(R.pts.length - 1, i + 5)]; return Math.atan2(b[0] - a[0], b[1] - a[1]) * 180 / Math.PI; };
+const at = d => { const f = Math.min(R.pts.length - 1.001, Math.max(0, d / 5)), i = Math.floor(f), t = f - i, a = R.pts[i], b = R.pts[i + 1]; return R.pr.ll([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); };
+function glyph(e) {
+  const G = $('glyph'); if (!e) return void (G.innerHTML = '');
+  if (e.t === 'R') return void (G.innerHTML = '<circle cx="0" cy="-58" r="27" fill="none" stroke="#fff" stroke-width="14"/><path d="M0 4v-34" stroke="#fff" stroke-width="14"/>');
+  if (e.t === 'B') return void (G.innerHTML = '<path d="M-52-8c30 0 32-78 52-78s22 78 52 78" fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round"/>');
+  if (e.t !== 'C') return void (G.innerHTML = `<path transform="scale(${e.side === 'I' ? -1 : 1} 1)" d="${e.t === 'X' ? 'M-24 2v-42a22 22 0 0 1 22-22h34M12-86l24 24-24 24' : e.t === 'U' ? 'M22 2v-58a22 22 0 0 0-44 0v34M-42-42l20 20 20-20' : 'M-14 2v-40l28-28v-26M-6-82l20-20 20 20'}" fill="none" stroke="#fff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>`);
+  const a = Math.max(0, Math.round(e.d / 5) - 6), b = Math.min(R.pts.length - 1, Math.round(e.e / 5) + 6), p = R.pts.slice(a, b + 1), o = p[0], h = head(a * 5) * Math.PI / 180;
+  let l = p.map(([x, y]) => { x -= o[0]; y -= o[1]; return [x * Math.cos(h) - y * Math.sin(h), -(x * Math.sin(h) + y * Math.cos(h))]; });
+  const xs = l.map(v => v[0]), ys = l.map(v => v[1]), X = [Math.min(...xs), Math.max(...xs)], Y = [Math.min(...ys), Math.max(...ys)], s = Math.min(94 / (X[1] - X[0] || 1), 92 / (Y[1] - Y[0] || 1));
+  l = l.map(([x, y]) => [((x - (X[0] + X[1]) / 2) * s).toFixed(1), ((y - (Y[0] + Y[1]) / 2) * s - 50).toFixed(1)]); const z = l.length, [p1, p2] = [l[Math.max(0, z - 4)], l[z - 1]], an = Math.atan2(p2[1] - p1[1], p2[0] - p1[0]) * 180 / Math.PI;
+  G.innerHTML = `<polyline points="${l.map(v => v.join()).join(' ')}" fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path transform="translate(${p2}) rotate(${an})" d="M-9-15 9 0-9 15" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+function hud(v) {
+  const i = R.ev.findIndex(e => e.e > pos && sung(e)), e = R.ev[i];
+  if (e !== shown || !e) {
+    shown = e; glyph(e); document.documentElement.style.setProperty('--tone', tone(e)); const N = $('n');
+    N.className = e?.t === 'C' ? 'num' : 'w'; N.textContent = !e ? 'Recto' : e.t === 'C' ? e.g : e.t === 'R' ? `Salida ${e.n}` : /^[A-Z]{1,3}-?\d+\w?$/.test(e.road) ? e.road : { X: 'Cruce', S: 'Salida', F: 'Sigue', M: 'Entra', U: 'Vuelta', B: 'Rasante' }[e.t];
+    $('side').textContent = !e ? 'Hasta el final' : e.t === 'C' ? cap(e.hair ? 'horquilla' : e.side === 'I' ? 'izquierda' : 'derecha') + (e.mod === 'cierra' ? ' se cierra' : e.mod === 'abre' ? ' se abre' : e.long ? ' larga' : '') : e.t === 'R' ? 'Rotonda' : e.t === 'M' ? 'Incorporación' : e.t === 'B' ? 'Sin visibilidad' : e.side === 'I' ? 'Izquierda' : 'Derecha';
+    let last = e, k = 0; $('next').innerHTML = e ? R.ev.slice(i + 1).filter(sung).slice(0, 3).map(n => { const g = Math.max(0, n.d - last.e); last = n; return `<div class="cond" style="background:${tone(n)}">${icon(n)}${n.t === 'C' ? n.g : n.t === 'R' ? n.n + 'ª' : ''}<small>${g < 30 ? 'enlaza' : km(g)}</small></div>`; }).join('') : '';
+  }
+  const m = e ? e.d - pos : R.len - pos; $('dist').innerHTML = m > 8 ? (m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} <small>km</small>` : `${m >= 100 ? Math.round(m / 10) * 10 : Math.round(m / 5) * 5} <small>m</small>`) : 'Ya';
+  $('kmh').textContent = Math.round(v * 3.6); const l = Math.max(0, R.len - pos); $('left').textContent = km(l);
+}
+const canta = e => sung(e) && (e.t !== 'B' || Voz.has('rasante')); // en pantalla sale siempre; en voz, solo si está grabada
+function sing(v) { // canta con margen, encadena lo que viene pegado y acaba con los metros hasta la siguiente curva
+  const i = R.ev.findIndex(e => !said.has(e) && e.d > pos - 5 && canta(e)); if (i < 0) return; const e = R.ev[i], m = e.d - pos; if (m > Math.max(45, v * opt.lead + (e.t === 'C' ? 15 : 50))) return;
+  const antes = R.ev.slice(0, i).filter(canta).pop(), k = [...(e.t === 'C' && e.g <= 2 && e.d - (antes ? antes.e : 0) > 250 ? ['ojo'] : []), ...(m >= 28 ? [String(Voz.near(m))] : []), ...keys(e)]; said.add(e); let last = e, n = 1;
+  for (let j = i + 1; j < R.ev.length && n < 4; j++) { const x = R.ev[j]; if (!canta(x)) continue; const g = x.d - last.e; if (g > Math.max(60, v * 3)) { if (last.t === 'C' && g >= 70 && g < 1200) k.push(String(Voz.near(g))); break; } if (g < 25) { if (last.t === 'C' && x.t === 'C') k.push('enlaza'); } else k.push(String(Voz.near(g))); k.push(...keys(x)); said.add(x); last = x; n++; }
+  Voz.say(k);
+}
+async function reroute(ll, h) {
+  if (Date.now() - lastRe < 15000) return; lastRe = Date.now(); $('st').textContent = 'Recalculando…'; Voz.say(['recalcula']);
+  try { const r = await ask(ll, to.ll, mode === 'curvy', h); if (!run) return; R = r; reset(); draw(); rasantes(r); $('st').textContent = 'Ruta nueva'; } catch { $('st').textContent = 'Fuera de la ruta'; }
+}
+function reset() { said = new Set(); shown = undefined; fix = prev = null; off = 0; pos = 0; run.from = null; }
+function onFix(p) {
+  if (!run) return; const c = p.coords, t = performance.now(), ll = [c.latitude, c.longitude]; if (c.accuracy > 80) { $('st').textContent = 'GPS flojo'; return; }
+  let v = c.speed; if (v == null || v < 0) { v = prev ? far(prev.ll, ll) / Math.max(.3, (t - prev.t) / 1000) : 0; if (v > 70) v = 0; }
+  if (lost) { lost = false; Voz.say(['gps']); }
+  let n = fix ? near(ll, Math.round(fix.d / 5) - 20, Math.round((fix.d + v * (t - fix.t) / 1000) / 5) + 60) : near(ll); if (n.off > 45) { const g = near(ll); if (g.off < 30) n = g; }
+  const h = c.heading >= 0 && v > 3 ? c.heading : prev && far(prev.ll, ll) > 8 ? Math.atan2((ll[1] - prev.ll[1]) * Math.cos(ll[0] * Math.PI / 180), ll[0] - prev.ll[0]) * 180 / Math.PI : null, wrong = h != null && v > 4 && Math.abs(((h - head(n.d) + 540) % 360) - 180) > 120;
+  prev = { ll, t };
+  if (n.off > Math.max(45, c.accuracy * 1.5) || wrong) { off++; if (off >= 3 && (v > 2 || off > 8)) { off = 0; reroute(ll, h == null ? null : (h + 360) % 360); } else if (n.off > 45) $('st').textContent = `A ${km(n.off)} de la ruta`; if (n.off > 45) fix = null; return; }
+  off = 0; fix = { d: n.d, v, t }; $('st').textContent = c.accuracy > 30 ? 'GPS flojo' : to.name;
+}
+let lastT = 0, lastHud = 0;
+function frame(now) {
+  if (!run) return; requestAnimationFrame(frame); const dt = Math.min(.25, (now - lastT) / 1000); lastT = now; let v = 0;
+  if (run.sim) { const e = R.ev.find(e => e.e > pos && e.d - pos < 70), lim = !e ? 22 : e.t === 'C' ? Math.min(22, Math.sqrt(3 * Math.max(12, e.r))) : e.t === 'R' ? 7 : e.t === 'X' ? 6 : 16; run.v += Math.max(-4 * dt, Math.min(2.5 * dt, lim - run.v)); pos += run.v * dt * run.x; v = run.v; }
+  else if (fix) { const age = (performance.now() - fix.t) / 1000; v = fix.v; if (age > 8 && !lost) { lost = true; $('st').textContent = 'Sin señal de GPS'; Voz.say(['singps']); } const want = fix.d + v * Math.min(age, 4); pos = Math.abs(want - pos) > 60 ? want : pos + (want - pos) * Math.min(1, dt * 6) + 0; }
+  else return;
+  run.from ??= pos; const h = head(pos + 8), dh = ((h - cam + 540) % 360) - 180; cam = cam == null || isNaN(dh) ? h : cam + dh * Math.min(1, dt * 3.5); const [la, lo] = at(pos), port = innerHeight > innerWidth || innerHeight > 520;
+  puck.setLngLat([lo, la]).setRotation(h); map.jumpTo({ center: [lo, la], bearing: cam, pitch: 58, zoom: 17.3 - Math.min(1.3, v / 25), padding: port ? { top: innerHeight * .5, bottom: 90, left: 0, right: 0 } : { left: innerWidth * .46, top: 120, right: 0, bottom: 60 } });
+  if (now - lastHud > 100) { lastHud = now; if (run.sim || v > 1.5) sing(v); hud(v); if (pos >= R.len - 25 && pos - run.from > 150) { Voz.say(['fin']); finish(); } }
+}
+async function lock() { try { wake = await navigator.wakeLock.request('screen'); } catch { wake = null; } } document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (run) lock(); if (gpsState !== 'no') gpsOn(); fresh(); }); // el iPhone corta el GPS al salir de la app: se vuelve a encender
+const fresh = () => fetch('version.json', { cache: 'no-store' }).then(r => r.json()).then(j => { if (j.v !== VER && !run && sessionStorage.getItem('v') !== j.v) { sessionStorage.setItem('v', j.v); location.reload(); } }).catch(() => {});
+async function start(sim) {
+  const p = Voz.unlock(opt.mix); run = { sim, v: 0, x: 1 }; lost = false; cam = null; reset(); window.dicho = []; lock(); show('drive'); $('bFast').hidden = !sim; $('bFast').textContent = '×1'; $('st').textContent = sim ? 'Simulación' : 'Buscando GPS…'; meMark?.remove(); meMark = null; zoomed = false;
+  if (!puck) { const d = document.createElement('div'); d.className = 'puck'; d.innerHTML = '<svg viewBox="0 0 46 46" width="46" height="46"><path d="M23 4 39 40 23 32 7 40z" fill="#ff4a1c" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>'; puck = new maplibregl.Marker({ element: d, rotationAlignment: 'map', pitchAlignment: 'map' }); } const [la, lo] = at(0); puck.setLngLat([lo, la]).addTo(map); hud(0);
+  await Promise.race([p, new Promise(r => setTimeout(r, 2000))]).catch(() => {}); if (!run) return; Voz.say(['listo']); // si la voz tarda en cargar, no retrasa la salida
+  if (!sim) { gpsOn(); if (lastP && Date.now() - meT < 15000) onFix(lastP); }
+  setTimeout(() => { if (run) { lastT = performance.now(); requestAnimationFrame(frame); } }, sim ? 1800 : 300);
+}
+function stop() { run = null; wake?.release?.(); wake = null; puck?.remove(); map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); show('plan'); fit(); }
+function finish() { stop(); toast('Fin del tramo'); }
+$('bGo').onclick = () => { if (from && me && far(me, from.ll) > 300 || from && !me) toast(`Sales desde ${from.name}: empezará a cantar cuando llegues a la ruta`, 6000); start(false); }; $('bSim').onclick = () => start(true); $('x').onclick = () => { Voz.hush(); stop(); };
+$('bFast').onclick = () => { run.x = { 1: 2, 2: 5, 5: 1 }[run.x]; $('bFast').textContent = '×' + run.x; }; $('bMute').onclick = () => { mute = !mute; Voz.setMute(mute); $('bMute').setAttribute('aria-pressed', mute); };
+addEventListener('resize', sheetPad);
+paintRecent(); show('home'); setFollow(true); if (inApp) perm('otra'); gpsOn(); fresh();
+window.C = { get me() { return me; }, get follow() { return follow; }, get R() { return R; }, get pos() { return pos; }, onFix, parse, ask, get run() { return run; } };
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
