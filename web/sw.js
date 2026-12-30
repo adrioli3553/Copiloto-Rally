@@ -1,5 +1,5 @@
 // Con red usa siempre la última versión; sin red tira de lo guardado. Los trozos de mapa ya vistos también se guardan.
-const APP = 'copiloto-app-9', MAPA = 'copiloto-mapa-2', FILES = ['./', 'index.html', 'app.css', 'app.js', 'motor.js', 'buscador.js', 'voz.js', 'voz.json', 'maplibre-gl.js', 'maplibre-gl.css', 'inter.woff2', 'barlow-condensed-latin-600-normal.woff2', 'barlow-condensed-latin-700-normal.woff2', 'barlow-condensed-latin-800-italic.woff2', 'icon-180.png'];
+const APP = 'copiloto-app-10', MAPA = 'copiloto-mapa-2', FILES = ['./', 'index.html', 'app.css', 'app.js', 'motor.js', 'buscador.js', 'voz.js', 'voz.json', 'maplibre-gl.js', 'maplibre-gl.css', 'inter.woff2', 'barlow-condensed-latin-600-normal.woff2', 'barlow-condensed-latin-700-normal.woff2', 'barlow-condensed-latin-800-italic.woff2', 'icon-180.png'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(APP).then(c => c.addAll(FILES).then(() => c.add('voz.mp3').catch(() => {})))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n !== APP && n !== MAPA).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 let n = 0;

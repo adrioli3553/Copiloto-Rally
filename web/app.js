@@ -1,5 +1,5 @@
 {
-const VER = '9';
+const VER = '10';
 const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const TONE = { 1: '#c4151c', 2: '#cc3f0c', 3: '#ad5a00', 4: '#7d6d00', 5: '#1f7a4a', 6: '#176f78', X: '#4a45b5', B: '#55626d' };
 const tone = e => e ? TONE[e.t === 'C' ? e.g : e.t === 'B' ? 'B' : 'X'] : '#26323b';
@@ -253,7 +253,7 @@ function stop() { run = null; wake?.release?.(); wake = null; puck?.remove(); ma
 function finish() { stop(); toast('Fin del tramo'); }
 $('bGo').onclick = () => { if (from && me && far(me, from.ll) > 300 || from && !me) toast(`Sales desde ${from.name}: empezará a cantar cuando llegues a la ruta`, 6000); start(false); }; $('bSim').onclick = () => start(true); $('x').onclick = () => { Voz.hush(); stop(); };
 $('bFast').onclick = () => { run.x = { 1: 2, 2: 5, 5: 1 }[run.x]; $('bFast').textContent = '×' + run.x; }; $('bMute').onclick = () => { mute = !mute; Voz.setMute(mute); $('bMute').setAttribute('aria-pressed', mute); };
-addEventListener('resize', sheetPad); if (window.ResizeObserver) { const o = new ResizeObserver(sheetPad); for (const s of ['home', 'plan', 'opts']) o.observe($(s)); } // la hoja puede crecer después (cartel de Netlify, recientes…)
+addEventListener('resize', sheetPad); if (window.ResizeObserver) { const o = new ResizeObserver(sheetPad); for (const s of ['home', 'plan', 'opts']) o.observe($(s), { box: 'border-box' }); } // la hoja puede crecer después (cartel de Netlify, recientes…)
 paintRecent(); show('home'); setFollow(true); if (inApp) perm('otra'); gpsOn(); fresh();
 window.C = { get me() { return me; }, get follow() { return follow; }, get R() { return R; }, get pos() { return pos; }, onFix, parse, ask, get run() { return run; } };
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
