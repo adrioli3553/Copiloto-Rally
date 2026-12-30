@@ -1,5 +1,5 @@
 {
-const VER = '10';
+const VER = '11';
 const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const TONE = { 1: '#c4151c', 2: '#cc3f0c', 3: '#ad5a00', 4: '#7d6d00', 5: '#1f7a4a', 6: '#176f78', X: '#4a45b5', B: '#55626d' };
 const tone = e => e ? TONE[e.t === 'C' ? e.g : e.t === 'B' ? 'B' : 'X'] : '#26323b';
@@ -7,7 +7,7 @@ const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('copilo
 const km = m => m >= 1000 ? (m / 1000).toFixed(m < 10000 ? 1 : 0).replace('.', ',') + ' km' : Math.round(m / 10) * 10 + ' m';
 const far = (a, b) => { const p = Motor.projector(a[0], a[1]).xy(b); return Math.hypot(...p); };
 let toastT; const toast = (t, ms = 3500) => { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, ms); };
-const opt = store.get('ajustes', { lead: 6, hard: false, mix: false, sat: false, radio: true }); opt.radio ??= true; Voz.radio = opt.radio;
+const opt = store.get('ajustes', { lead: 6, hard: false, mix: false, sat: false, radio: true }); opt.radio ??= true; opt.coche ??= 'rally'; opt.color ??= {}; Voz.radio = opt.radio;
 let me = null, from = null, to = null, mode = 'curvy', plans = {}, R = null, run = null, pos = 0;
 
 /* ---------- Mapa ---------- */
@@ -24,12 +24,13 @@ async function initMap() {
   const L = map.getStyle().layers, first = L[L.findLastIndex(l => l.type === 'line' && /^(highway|railway)/.test(l.id)) + 1]?.id; // encima de las carreteras y debajo de los nombres
   map.addSource('sat', { type: 'raster', tileSize: 256, maxzoom: 19, attribution: 'PNOA CC BY 4.0 scne.es', tiles: ['https://www.ign.es/wmts/pnoa-ma?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=OI.OrthoimageCoverage&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}'] });
   map.addLayer({ id: 'sat', type: 'raster', source: 'sat', layout: { visibility: opt.sat ? 'visible' : 'none' }, paint: { 'raster-brightness-max': .8 } }, first);
+  if (map.getSource('openmaptiles')) try { map.addLayer({ id: 'edif', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 15, layout: { visibility: opt.sat ? 'none' : 'visible' }, paint: { 'fill-extrusion-color': '#27323b', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': .7 } }, first); } catch {}
   map.addSource('ruta', { type: 'geojson', data: EMPTY }); map.addSource('curvas', { type: 'geojson', data: EMPTY });
   const w = (a, b, c) => ['interpolate', ['exponential', 1.5], ['zoom'], 9, a, 14, b, 18, c], round = { 'line-cap': 'round', 'line-join': 'round' };
   map.addLayer({ id: 'r0', type: 'line', source: 'ruta', layout: round, paint: { 'line-color': '#05080a', 'line-width': w(5, 12, 40), 'line-opacity': .8 } }, first);
   map.addLayer({ id: 'r1', type: 'line', source: 'ruta', layout: round, paint: { 'line-color': '#fff', 'line-width': w(2.5, 6, 24) } }, first);
   map.addLayer({ id: 'c1', type: 'line', source: 'curvas', layout: round, paint: { 'line-color': ['match', ['get', 'g'], 1, '#ff2a32', 2, '#ff6326', 3, '#ff9a1f', 4, '#f2d600', 5, '#35d07f', '#2fc4d3'], 'line-width': w(3.5, 9, 30) } }, first);
-  map.on('dragstart', () => setFollow(false));
+  map.on('dragstart', () => setFollow(false)); map.on('move', () => { if (!run && meH != null) meCar(meH); });
   let hold; map.on('touchstart', e => { clearTimeout(hold); if (e.points.length === 1 && !run) hold = setTimeout(() => pickPoint(e.lngLat), 600); }); for (const ev of ['touchmove', 'touchend', 'touchcancel', 'movestart']) map.on(ev, () => clearTimeout(hold)); map.on('contextmenu', e => !run && pickPoint(e.lngLat));
 }
 ready = initMap();
@@ -40,8 +41,8 @@ function draw() {
   map.getSource('curvas').setData({ type: 'FeatureCollection', features: R.ev.filter(e => e.t === 'C').map(e => ({ type: 'Feature', properties: { g: e.g }, geometry: { type: 'LineString', coordinates: line(e.d, e.e) } })) });
 }
 function fit() { map.stop(); map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); const b = new maplibregl.LngLatBounds(); R.line.forEach(([a, o]) => b.extend([o, a])); const wide = innerWidth >= 700; map.fitBounds(b, { padding: wide ? { left: 480, top: 60, right: 90, bottom: 60 } : { top: innerHeight < 740 ? 50 : 90, left: 40, right: 74, bottom: Math.min(innerHeight - 160, $('plan').offsetHeight + 14) }, pitch: 0, bearing: 0, duration: 700 }); }
-function sheetPad() { const s = ['home', 'plan', 'opts'].map($).find(e => !e.hidden); document.documentElement.style.setProperty('--sheet', (s && innerWidth < 700 ? s.offsetHeight : run ? 96 : 0) + 'px'); }
-function show(id) { for (const s of ['home', 'plan', 'opts', 'drive', 'search']) $(s).hidden = s !== id; $('brand').hidden = id !== 'home'; $('fabs').hidden = id === 'drive' || id === 'search'; sheetPad(); }
+function sheetPad() { const s = ['home', 'plan', 'opts', 'garage'].map($).find(e => !e.hidden); document.documentElement.style.setProperty('--sheet', (s && innerWidth < 700 ? s.offsetHeight : run ? 96 : 0) + 'px'); }
+function show(id) { for (const s of ['home', 'plan', 'opts', 'garage', 'drive', 'search']) $(s).hidden = s !== id; $('brand').hidden = id !== 'home'; $('fabs').hidden = id === 'drive' || id === 'search'; sheetPad(); }
 
 /* ---------- Ubicación: el GPS está siempre encendido y el mapa te sigue ---------- */
 let gpsId = null, gpsState = 'buscando', lastP = null, meT = 0, follow = true, zoomed = false, busy = 0, waiters = [], retryT, slowT;
@@ -63,7 +64,7 @@ function gpsFix(p) {
   if (first) store.set('centro', [me[1], me[0]]); waiters.splice(0).forEach(w => w.ok(me));
   if (run) { if (!run.sim) onFix(p); return; }
   ready.then(() => { if (run) return; if (!meMark) { const d = document.createElement('div'); d.className = 'me'; d.innerHTML = '<svg viewBox="0 0 60 60" width="60" height="60"><path d="M30 2 42 22H18z" fill="#3d8bff"/></svg>'; meMark = new maplibregl.Marker({ element: d, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([me[1], me[0]]).addTo(map); }
-    meMark.setLngLat([me[1], me[0]]); const mov = c.heading >= 0 && c.speed > 1.5; meMark.getElement().classList.toggle('mov', mov); if (mov) meMark.setRotation(c.heading); if (follow) center(first); });
+    meMark.setLngLat([me[1], me[0]]); const mov = c.heading >= 0 && c.speed > 1.5; meMark.getElement().classList.toggle('mov', mov); meCar(mov ? c.heading : null); if (follow) center(first); });
 }
 function gpsErr(e) {
   if (e.code === 1) { gpsState = 'no'; clearTimeout(slowT); perm('no'); waiters.splice(0).forEach(w => w.no(e)); if (run && !run.sim) $('st').textContent = 'Sin permiso de ubicación'; return; }
@@ -77,7 +78,7 @@ function gpsOn() {
 const here = (ms = 30000) => new Promise((ok, no) => { if (me && Date.now() - meT < 60000) return ok(me); const w = { ok, no }; waiters.push(w); if (gpsState === 'no' || !me) gpsOn(); setTimeout(() => { const i = waiters.indexOf(w); if (i >= 0) { waiters.splice(i, 1); me ? ok(me) : no({ code: 3 }); } }, ms); });
 $('permB').onclick = () => { gpsState = 'buscando'; gpsOn(); toast('Buscando tu ubicación…'); };
 $('bMe').onclick = () => { if (!$('plan').hidden) return void fit(); if (!me) { gpsOn(); toast(gpsState === 'no' ? 'No tengo permiso de ubicación' : 'Buscando tu ubicación…'); } zoomed = false; setFollow(true); };
-$('bSat').onclick = () => { opt.sat = !opt.sat; store.set('ajustes', opt); $('bSat').setAttribute('aria-pressed', opt.sat); map?.setLayoutProperty('sat', 'visibility', opt.sat ? 'visible' : 'none'); }; $('bSat').setAttribute('aria-pressed', opt.sat);
+$('bSat').onclick = () => { opt.sat = !opt.sat; store.set('ajustes', opt); $('bSat').setAttribute('aria-pressed', opt.sat); map?.setLayoutProperty('sat', 'visibility', opt.sat ? 'visible' : 'none'); if (map?.getLayer('edif')) map.setLayoutProperty('edif', 'visibility', opt.sat ? 'none' : 'visible'); }; $('bSat').setAttribute('aria-pressed', opt.sat);
 
 /* ---------- Buscador ---------- */
 const PIN = '<svg class="i" viewBox="0 0 24 24"><path d="M12 21s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>', CLOCK = '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
@@ -180,6 +181,42 @@ $('lead').onclick = e => { const s = e.target.dataset.s; if (s) { opt.lead = +s;
 for (const [id, k] of [['oHard', 'hard'], ['oMix', 'mix'], ['oRadio', 'radio']]) { $(id).checked = opt[k]; $(id).onchange = () => { opt[k] = $(id).checked; Voz.radio = opt.radio; store.set('ajustes', opt); }; }
 $('bTest').onclick = async e => { e.preventDefault(); await Voz.unlock(opt.mix); Voz.say(['100', 'D3', 'cierra', 'enlaza', 'I5']); };
 
+/* ---------- Tu coche ---------- */
+const FLECHA = '<svg viewBox="0 0 46 46" width="46" height="46"><path d="M23 4 39 40 23 32 7 40z" fill="#ff4a1c" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>', LADO = 136;
+let cocheOk = false, cargando, meH = null, giraT = 0;
+const cargaCoche = () => cargando ??= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'coche.js'; s.onload = ok; s.onerror = no; document.head.append(s); }).then(() => Promise.all(['italic 800 20px Barlow', '700 20px Barlow'].map(f => document.fonts.load(f)))).then(() => { const c = lienzoDe(8, 8); Coche.pinta(c, opt.coche === 'flecha' ? 'rally' : opt.coche); cocheOk = true; }).catch(() => { cocheOk = false; cargando = null; throw 0; }); // sin 3D se queda la flecha
+const lienzoDe = (w, h) => { const c = document.createElement('canvas'), k = Math.min(3, devicePixelRatio || 1); c.width = Math.round(w * k); c.height = Math.round(h * k); c.style.cssText = `width:${w}px;height:${h}px`; return c; };
+function dibuja(cv, giro, inclina, fuego = 0) { giro = ((giro + 540) % 360) - 180; const k = opt.coche + (opt.color[opt.coche] || ''); if (!fuego && !cv.f && cv.k === k && Math.abs(cv.g - giro) < .7 && Math.abs(cv.i - inclina) < 1) return; cv.k = k; cv.g = giro; cv.i = inclina; cv.f = fuego; try { Coche.pinta(cv, opt.coche, { color: opt.color[opt.coche], giro, inclina, alto: -.25, fuego }); } catch { cocheOk = false; } }
+// Petardeos: al levantar el pie y, muy de vez en cuando, porque sí. Dos o tres llamaradas cortas
+let petT = -1e9, petN = 0, petV = 0, petU = 0; const quieto = matchMedia('(prefers-reduced-motion:reduce)');
+const petardea = () => { petT = performance.now(); petN = 2 + Math.floor(Math.random() * 3); };
+const llama = () => { const t = performance.now() - petT, k = Math.floor(t / 170); return k >= petN || quieto.matches ? 0 : Math.max(0, 1 - (t - k * 170) / 120) * (k ? .75 : 1); };
+function escape(v, now) { if (now - petU < 1100) return; const a = (v - petV) / ((now - petU) / 1000); petV = v; petU = now; const s = (now - petT) / 1000; if (v > 7 && s > 8 && (a < -1.2 && Math.random() < .6 || s > 20 && Math.random() < .05)) petardea(); }
+function hazPuck() {
+  const d = document.createElement('div'), car = cocheOk && opt.coche !== 'flecha'; let m;
+  if (car) { const cv = lienzoDe(LADO, LADO); d.className = 'puck car'; d.append(cv); dibuja(cv, 0, 58); m = new maplibregl.Marker({ element: d, rotationAlignment: 'viewport', pitchAlignment: 'viewport', offset: [0, 5] }); m.cv = cv; }
+  else { d.className = 'puck'; d.innerHTML = FLECHA; m = new maplibregl.Marker({ element: d, rotationAlignment: 'map', pitchAlignment: 'map' }); }
+  return m;
+}
+function meCar(h) { // fuera de la ruta también vas en tu coche, si te estás moviendo
+  meH = h; if (!meMark) return; const e = meMark.getElement(), car = h != null && cocheOk && opt.coche !== 'flecha', a = car ? 'viewport' : 'map';
+  e.classList.toggle('car', car); if (meMark.getRotationAlignment() !== a) { meMark.setRotationAlignment(a); meMark.setPitchAlignment(a); }
+  if (car) { if (!e.cv) e.append(e.cv = lienzoDe(LADO, LADO)); meMark.setRotation(0); dibuja(e.cv, h - map.getBearing(), Math.max(15, map.getPitch())); } else if (h != null) meMark.setRotation(h);
+}
+function garaje() {
+  const L = [['flecha', 'Flecha'], ...(cocheOk ? Coche.MODELOS : [])]; $('gList').innerHTML = L.map(([id, n]) => `<button data-c="${id}" aria-pressed="${opt.coche === id}"><span></span>${n}</button>`).join('');
+  $('gList').querySelectorAll('button').forEach(b => { const id = b.dataset.c, s = b.firstChild; if (id === 'flecha') s.innerHTML = FLECHA; else { const c = lienzoDe(84, 58); Coche.pinta(c, id, { color: opt.color[id], giro: 215, inclina: 72, zoom: 1.3 }); s.append(c); } });
+  const col = cocheOk && !['flecha', 'rally'].includes(opt.coche); $('gCol').hidden = !col; if (col) $('gCol').innerHTML = Coche.COLORES.map((c, i) => `<button data-k="${c}" style="background:${c}" aria-label="Color ${i + 1}" aria-pressed="${(opt.color[opt.coche] || Coche.base(opt.coche)) === c}"></button>`).join('');
+  $('gView').hidden = opt.coche === 'flecha' || !cocheOk;
+}
+let gG = 215, gDrag = null; const gv = $('gView');
+gv.onpointerdown = e => { petardea(); gDrag = e.clientX; gv.setPointerCapture(e.pointerId); }; gv.onpointermove = e => { if (gDrag != null) { gG -= (e.clientX - gDrag) * .6; gDrag = e.clientX; } }; gv.onpointerup = gv.onpointercancel = () => gDrag = null;
+function gira(t) { if ($('garage').hidden) return; requestAnimationFrame(gira); const dt = Math.min(60, t - giraT); if (dt < 30) return; giraT = t; if (gv.hidden) return; const k = Math.min(2, devicePixelRatio || 1), w = Math.round(gv.clientWidth * k), h = Math.round(gv.clientHeight * k); if (!w) return; if (gv.width !== w || gv.height !== h) { gv.width = w; gv.height = h; } if (gDrag == null && !matchMedia('(prefers-reduced-motion:reduce)').matches) gG += dt * .022; Coche.pinta(gv, opt.coche, { color: opt.color[opt.coche], giro: gG, inclina: 73, zoom: 1.75, fuego: llama() }); }
+$('bCar').onclick = async () => { back = $('plan').hidden ? 'home' : 'plan'; show('garage'); $('gList').innerHTML = '<div class="spin"></div>'; $('gCol').hidden = gv.hidden = true; try { await cargaCoche(); } catch { toast('No se han podido cargar los coches. Te dejo la flecha.'); } if ($('garage').hidden) return; garaje(); sheetPad(); requestAnimationFrame(gira); };
+$('bCarOk').onclick = () => { show(back); if (back === 'home') paintRecent(); else fit(); };
+$('gList').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; opt.coche = b.dataset.c; store.set('ajustes', opt); garaje(); if (meH != null) meCar(meH); };
+$('gCol').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; opt.color[opt.coche] = b.dataset.k; store.set('ajustes', opt); garaje(); };
+
 /* ---------- En marcha ---------- */
 let said, shown, fix, prev, off, wake, cam, mute = false, lastRe = 0, lost = false;
 const sung = e => e.t !== 'C' || !opt.hard || e.g <= 4;
@@ -237,14 +274,14 @@ function frame(now) {
   else if (fix) { const age = (performance.now() - fix.t) / 1000; v = fix.v; if (age > 8 && !lost) { lost = true; $('st').textContent = 'Sin señal de GPS'; Voz.say(['singps']); } const want = fix.d + v * Math.min(age, 4); pos = Math.abs(want - pos) > 60 ? want : pos + (want - pos) * Math.min(1, dt * 6) + 0; }
   else return;
   run.from ??= pos; const h = head(pos + 8), dh = ((h - cam + 540) % 360) - 180; cam = cam == null || isNaN(dh) ? h : cam + dh * Math.min(1, dt * 3.5); const [la, lo] = at(pos), port = innerHeight > innerWidth || innerHeight > 520;
-  puck.setLngLat([lo, la]).setRotation(h); map.jumpTo({ center: [lo, la], bearing: cam, pitch: 58, zoom: 17.3 - Math.min(1.3, v / 25), padding: port ? { top: innerHeight * .5, bottom: 90, left: 0, right: 0 } : { left: innerWidth * .46, top: 120, right: 0, bottom: 60 } });
+  puck.setLngLat([lo, la]); if (puck.cv) { escape(v, now); dibuja(puck.cv, h - cam, 58, llama()); } else puck.setRotation(h); map.jumpTo({ center: [lo, la], bearing: cam, pitch: 58, zoom: 17.3 - Math.min(1.3, v / 25), padding: port ? { top: innerHeight * .5, bottom: 90, left: 0, right: 0 } : { left: innerWidth * .46, top: 120, right: 0, bottom: 60 } });
   if (now - lastHud > 100) { lastHud = now; if (run.sim || v > 1.5) sing(v); hud(v); if (pos >= R.len - 25 && pos - run.from > 150) { Voz.say(['fin']); finish(); } }
 }
 async function lock() { try { wake = await navigator.wakeLock.request('screen'); } catch { wake = null; } } document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (run) lock(); if (gpsState !== 'no') gpsOn(); fresh(); }); // el iPhone corta el GPS al salir de la app: se vuelve a encender
 const fresh = () => fetch('version.json', { cache: 'no-store' }).then(r => r.json()).then(j => { if (j.v !== VER && !run && sessionStorage.getItem('v') !== j.v) { sessionStorage.setItem('v', j.v); location.reload(); } }).catch(() => {});
 async function start(sim) {
   const p = Voz.unlock(opt.mix); run = { sim, v: 0, x: 1 }; lost = false; cam = null; reset(); window.dicho = []; lock(); show('drive'); $('bFast').hidden = !sim; $('bFast').textContent = '×1'; $('st').textContent = sim ? 'Simulación' : 'Buscando GPS…'; meMark?.remove(); meMark = null; zoomed = false;
-  if (!puck) { const d = document.createElement('div'); d.className = 'puck'; d.innerHTML = '<svg viewBox="0 0 46 46" width="46" height="46"><path d="M23 4 39 40 23 32 7 40z" fill="#ff4a1c" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>'; puck = new maplibregl.Marker({ element: d, rotationAlignment: 'map', pitchAlignment: 'map' }); } const [la, lo] = at(0); puck.setLngLat([lo, la]).addTo(map); hud(0);
+  puck?.remove(); puck = hazPuck(); const [la, lo] = at(0); puck.setLngLat([lo, la]).addTo(map); hud(0);
   await Promise.race([p, new Promise(r => setTimeout(r, 2000))]).catch(() => {}); if (!run) return; Voz.say(['listo']); // si la voz tarda en cargar, no retrasa la salida
   if (!sim) { gpsOn(); if (lastP && Date.now() - meT < 15000) onFix(lastP); }
   setTimeout(() => { if (run) { lastT = performance.now(); requestAnimationFrame(frame); } }, sim ? 1800 : 300);
@@ -253,7 +290,8 @@ function stop() { run = null; wake?.release?.(); wake = null; puck?.remove(); ma
 function finish() { stop(); toast('Fin del tramo'); }
 $('bGo').onclick = () => { if (from && me && far(me, from.ll) > 300 || from && !me) toast(`Sales desde ${from.name}: empezará a cantar cuando llegues a la ruta`, 6000); start(false); }; $('bSim').onclick = () => start(true); $('x').onclick = () => { Voz.hush(); stop(); };
 $('bFast').onclick = () => { run.x = { 1: 2, 2: 5, 5: 1 }[run.x]; $('bFast').textContent = '×' + run.x; }; $('bMute').onclick = () => { mute = !mute; Voz.setMute(mute); $('bMute').setAttribute('aria-pressed', mute); };
-addEventListener('resize', sheetPad); if (window.ResizeObserver) { const o = new ResizeObserver(sheetPad); for (const s of ['home', 'plan', 'opts']) o.observe($(s), { box: 'border-box' }); } // la hoja puede crecer después (cartel de Netlify, recientes…)
+addEventListener('resize', sheetPad); if (window.ResizeObserver) { const o = new ResizeObserver(sheetPad); for (const s of ['home', 'plan', 'opts', 'garage']) o.observe($(s), { box: 'border-box' }); } // la hoja puede crecer después (cartel de Netlify, recientes…)
+if (opt.coche !== 'flecha') ready.then(() => cargaCoche()).catch(() => {});
 paintRecent(); show('home'); setFollow(true); if (inApp) perm('otra'); gpsOn(); fresh();
 window.C = { get me() { return me; }, get follow() { return follow; }, get R() { return R; }, get pos() { return pos; }, onFix, parse, ask, get run() { return run; } };
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

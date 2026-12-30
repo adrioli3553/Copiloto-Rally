@@ -1,0 +1,1 @@
+{"name":"copiloto-coches","private":true,"type":"module","scripts":{"build":"esbuild coche.js --bundle --minify --format=iife --global-name=Coche --outfile=../web/coche.js"},"devDependencies":{"esbuild":"*","three":"0.188.0"}}

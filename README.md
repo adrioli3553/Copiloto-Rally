@@ -37,3 +37,13 @@ Sube el número en tres sitios: `VER` en `app.js`, `version.json` y el nombre de
 Mapa OpenFreeMap y OpenStreetMap. Rutas Valhalla y OSRM (FOSSGIS). Buscador CartoCiudad (IGN) y Open-Meteo. Satélite PNOA, CC BY 4.0 scne.es. Voz elevenlabs.io.
 
 Las rutas y el mapa usan servidores públicos gratuitos, pensados para poco uso. Si la app crece, hará falta un servidor propio o de pago.
+
+## Coches 3D
+
+`fuente/coche.js` dibuja los tres coches con código (three.js), sin archivos de modelo. Son diseños propios, sin marcas. Para cambiarlos:
+
+```
+cd fuente && npm install && npm run build
+```
+
+Eso genera `web/coche.js`. Si el móvil no puede con el 3D, la app usa la flecha.
