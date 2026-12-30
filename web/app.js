@@ -1,5 +1,5 @@
 {
-const VER = '8';
+const VER = '9';
 const $ = id => document.getElementById(id), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const TONE = { 1: '#c4151c', 2: '#cc3f0c', 3: '#ad5a00', 4: '#7d6d00', 5: '#1f7a4a', 6: '#176f78', X: '#4a45b5', B: '#55626d' };
 const tone = e => e ? TONE[e.t === 'C' ? e.g : e.t === 'B' ? 'B' : 'X'] : '#26323b';
