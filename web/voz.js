@@ -30,20 +30,42 @@ const Voz = (() => {
     keys.forEach((k, i) => { const s = c.createBufferSource(), [a, d] = ix[k]; s.buffer = b; s.connect(out); s.start(t, a, d); S.push(s); t += d + (/^\d+$/.test(k) || k === 'enlaza' ? .02 : /^(cierra|abre|larga)$/.test(keys[i + 1]) ? -.04 : .1); });
     if (radio) { S.push(hiss(c, t0, t - t0, .035)); S.push(...close(c, t)); t += .17; } return { S, end: t };
   }
+  // El iPhone corta el sonido con una llamada, con Siri o al cambiar de app, y a veces dice que suena y no suena. Se intenta recuperar solo;
+  // mientras no vuelve, canta la voz del móvil, y el primer toque en la pantalla monta un sonido nuevo.
+  let activo = false, sucio = false, parado = false, reloj = -1, mal = 0, aviso = () => {}, montando = null;
+  const AC = window.AudioContext || window.webkitAudioContext, corre = () => !!ctx && ctx.state === 'running' && !parado;
+  const reanuda = reinicia => { if (!ctx || ctx.state === 'closed') return; try { if (reinicia) ctx.suspend().catch(() => {}); ctx.resume().catch(() => {}); } catch {} };
+  const sano = () => { const antes = mal; mal = 0; if (antes >= 2) aviso(false); };
+  function revisa() { // cada 2 s en marcha: el reloj del sonido tiene que avanzar
+    if (!activo || !ctx || document.hidden) { reloj = -1; return; }
+    const t = ctx.currentTime; parado = ctx.state === 'running' && reloj >= 0 && t === reloj; reloj = t;
+    if (corre()) return sano(); reanuda(parado); if (++mal === 2) aviso(true);
+  }
+  setInterval(revisa, 2000);
+  function vuelve() { if (!ctx) return; sucio = true; reloj = -1; setTimeout(() => reanuda(true), 300); setTimeout(() => { if (!corre()) reanuda(); }, 1200); } // pegado al regreso, el iPhone ignora la orden
+  function nuevo() { // solo desde un toque. No suelta el sonido viejo hasta que el nuevo funciona
+    return montando ||= (async () => { const c = new AC(); c.resume().catch(() => {}); for (let i = 0; i < 30 && c.state !== 'running'; i++) await new Promise(r => setTimeout(r, 50));
+      if (c.state !== 'running') { c.close().catch(() => {}); return; } const v = ctx; ctx = c; sucio = parado = false; reloj = -1; sano(); v?.close?.().catch(() => {}); })().catch(() => {}).finally(() => montando = null);
+  }
+  const toque = () => { if (!activo || !ctx || (!sucio && corre())) return; if (corre() && ctx.currentTime < acaba) return; nuevo(); }; // si está cantando bien, no lo corto
+  for (const ev of ['touchend', 'click']) document.addEventListener(ev, toque, true);
+  let acaba = 0;
   return {
+    marcha(v) { activo = v; mal = 0; reloj = -1; if (!v) aviso(false); }, vuelve, alCortarse(f) { aviso = f; },
     T, load, hush, has: k => !(buf && idx) || !!idx[k], rec: k => !!(buf && idx?.[k]), mix, radio: true, setMute(m) { mute = m; if (m) hush(); }, near: m => DIST.filter(d => !(buf && idx) || idx[d]).reduce((a, b) => Math.abs(b - m) < Math.abs(a - m) ? b : a),
     async unlock(mezcla) { // hay que llamarlo desde un toque: el iPhone no deja sonar nada antes
       try { if (navigator.audioSession) navigator.audioSession.type = mezcla ? 'transient' : 'playback'; } catch {}
-      ctx ||= new (window.AudioContext || window.webkitAudioContext)(); ctx.resume();
+      if (ctx && (sucio || !corre())) await nuevo(); else ctx ||= new AC(); reanuda();
       if (await load && buf instanceof ArrayBuffer) buf = await ctx.decodeAudioData(buf).catch(() => null);
+      for (let i = 0; i < 20 && !corre(); i++) await new Promise(r => setTimeout(r, 50));
     },
     say(keys) { try { return this.canta(keys); } catch (e) { console.warn('voz', e); } }, // un fallo de sonido nunca debe parar el copiloto
     canta(keys) {
       if (buf && idx) { keys = keys.filter(k => idx[k] || !OPC.includes(k)); if (keys.every(k => /^\d+$/.test(k))) return; } // palabra aún sin grabar: se ve en pantalla, pero no se cambia de voz por ella
       const text = keys.map(k => T[k] || k).join(', ').replace(/(izquierda|derecha) (\d), (se cierra|se abre|larga)/g, '$1 $2 $3'); (window.dicho ||= []).push(text); if (mute) return text; hush();
-      if (ctx && buf && !(buf instanceof ArrayBuffer) && keys.every(k => idx[k])) playing = mix(ctx, buf, idx, keys, ctx.currentTime + .03, this.radio).S;
+      if (corre() && buf && !(buf instanceof ArrayBuffer) && keys.every(k => idx[k])) { const m = mix(ctx, buf, idx, keys, ctx.currentTime + .03, this.radio); playing = m.S; acaba = m.end; (window.cantado ||= []).push('copiloto'); }
       else if ('speechSynthesis' in window) { // la voz del móvil no se puede filtrar: solo lleva los clics y la estática
-        const u = new SpeechSynthesisUtterance(text); u.lang = 'es-ES'; if (sys) u.voice = sys; u.rate = 1.12; if (this.radio && ctx) { playing = open(ctx, ctx.currentTime + .01); u.onend = () => { if (!mute) playing = close(ctx, ctx.currentTime); }; } speechSynthesis.speak(u);
+        (window.cantado ||= []).push('movil'); const u = new SpeechSynthesisUtterance(text); u.lang = 'es-ES'; if (sys) u.voice = sys; u.rate = 1.12; if (this.radio && corre()) { playing = open(ctx, ctx.currentTime + .01); u.onend = () => { if (!mute && corre()) playing = close(ctx, ctx.currentTime); }; } speechSynthesis.speak(u);
       }
       return text;
     }

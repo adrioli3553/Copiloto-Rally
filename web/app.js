@@ -389,16 +389,17 @@ function frame(now) {
   puck.setLngLat([lo, la]); if (puck.cv) { escape(v, now); dibuja(puck.cv, h - cam, 58, llama()); } else puck.setRotation(h); map.jumpTo({ center: [lo, la], bearing: cam, pitch: 58, zoom: 17.3 - Math.min(1.3, v / 25), padding: port ? { top: innerHeight * .5, bottom: 90, left: 0, right: 0 } : { left: innerWidth * .46, top: 120, right: 0, bottom: 60 } });
   if (now - lastHud > 100) { lastHud = now; if (run.sim || v > 1.5) { sing(v); chispa(v); } hud(v); if (pos >= R.len - 25 && pos - run.from > 150) { Voz.say([to.loop && Voz.rec('vuelta') ? 'vuelta' : 'fin']); finish(); } }
 }
-async function lock() { try { wake = await navigator.wakeLock.request('screen'); } catch { wake = null; } } document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (run) lock(); if (gpsState !== 'no') gpsOn(); fresh(); }); // el iPhone corta el GPS al salir de la app: se vuelve a encender
+async function lock() { try { wake = await navigator.wakeLock.request('screen'); } catch { wake = null; } } document.addEventListener('visibilitychange', () => { if (document.hidden) return; Voz.vuelve(); if (run) { lock(); if (!run.sim && fix) { fix = null; lost = true; $('st').textContent = 'Buscando GPS…'; } } if (gpsState !== 'no') gpsOn(); fresh(); }); // el iPhone corta el GPS al salir de la app: se vuelve a encender
 const fresh = () => fetch('version.json', { cache: 'no-store' }).then(r => r.json()).then(j => { if (j.v !== VER && !run && sessionStorage.getItem('v') !== j.v) { sessionStorage.setItem('v', j.v); location.reload(); } }).catch(() => {});
 async function start(sim) {
-  const p = Voz.unlock(opt.mix); run = { sim, v: 0, x: 1 }; lost = false; cam = null; reset(); window.dicho = []; lock(); show('drive'); $('bFast').hidden = !sim; $('bFast').textContent = '×1'; $('st').textContent = sim ? 'Simulación' : 'Buscando GPS…'; meMark?.remove(); meMark = null; zoomed = false;
+  const p = Voz.unlock(opt.mix); run = { sim, v: 0, x: 1 }; Voz.marcha(true); lost = false; cam = null; reset(); window.dicho = []; lock(); show('drive'); $('bFast').hidden = !sim; $('bFast').textContent = '×1'; $('st').textContent = sim ? 'Simulación' : 'Buscando GPS…'; meMark?.remove(); meMark = null; zoomed = false;
   puck?.remove(); puck = hazPuck(); const [la, lo] = at(0); puck.setLngLat([lo, la]).addTo(map); hud(0);
   await Promise.race([p, new Promise(r => setTimeout(r, 2000))]).catch(() => {}); if (!run) return; { const k = { hielo: 'hielo', nieve: 'hielo', lluvia: 'mojado', mojado: 'mojado' }[R.clima?.k]; Voz.say(['listo', ...(k && Voz.rec(k) ? ['ojo', k] : [])]); } // si la voz tarda en cargar, no retrasa la salida
   if (!sim) { gpsOn(); if (lastP && Date.now() - meT < 15000) onFix(lastP); }
   setTimeout(() => { if (run) { lastT = performance.now(); requestAnimationFrame(frame); } }, sim ? 1800 : 300);
 }
-function stop() { run = null; cierraFlag(); wake?.release?.(); wake = null; puck?.remove(); map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); show('plan'); fit(); }
+function stop() { run = null; Voz.marcha(false); cierraFlag(); wake?.release?.(); wake = null; puck?.remove(); map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 }); show('plan'); fit(); }
+Voz.alCortarse(m => { if (m) toast('El iPhone ha cortado la voz. Que el copiloto toque la pantalla', 30000); else if (/^El iPhone ha cortado/.test($('toast').textContent)) $('toast').hidden = true; });
 function finish() { stop(); toast('Fin del tramo'); }
 $('bGo').onclick = () => { if (from && me && far(me, from.ll) > 300 || from && !me) toast(`Sales desde ${from.name}: empezará a cantar cuando llegues a la ruta`, 6000); start(false); }; $('bSim').onclick = () => start(true); $('x').onclick = () => { Voz.hush(); stop(); };
 $('bFast').onclick = () => { run.x = { 1: 2, 2: 5, 5: 1 }[run.x]; $('bFast').textContent = '×' + run.x; }; $('bMute').onclick = () => { mute = !mute; Voz.setMute(mute); $('bMute').setAttribute('aria-pressed', mute); };

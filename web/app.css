@@ -89,3 +89,5 @@ html.app .fabs{top:calc(var(--t) + 22px)}html.app #brand{top:calc(var(--t) + 24p
 .links #book{margin:0;width:auto}
 .links button{font-size:15px;padding:0 4px}.links button:disabled{color:var(--soft)!important}#clima{margin:0 0 4px;border-radius:10px;padding:9px 12px;font-size:14.5px;font-weight:600;color:#fff}
 @media (orientation:landscape) and (max-height:520px){#clima{padding:5px 10px;font-size:14px;margin:0}}
+#drive:not([hidden])~#toast{top:auto;bottom:calc(env(safe-area-inset-bottom) + 176px);width:max-content;max-width:min(86vw,340px)} /* en marcha, nunca encima de la curva */
+@media (orientation:landscape) and (max-height:520px){#drive:not([hidden])~#toast{bottom:calc(env(safe-area-inset-bottom) + 92px);left:68%;max-width:42vw}}

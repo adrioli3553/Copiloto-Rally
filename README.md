@@ -31,6 +31,7 @@ Sube el número en tres sitios: `VER` en `app.js`, `version.json` y el nombre de
 
     node pruebas/motor.js
     node pruebas/carretera-real.js
+    python3 pruebas/sonido.py   (cortes de voz con GPS simulado; necesita Playwright y Chrome)
 
 ## Servicios
 
